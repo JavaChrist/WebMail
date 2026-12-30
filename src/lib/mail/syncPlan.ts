@@ -34,20 +34,6 @@ export function planBackfill(
     .slice(0, limit);
 }
 
-/**
- * Plus petit UID de la fenêtre importée par l'ancienne version (les `size`
- * derniers messages). En dessous, l'historique n'a jamais été importé ;
- * au-dessus, un message absent a été supprimé volontairement.
- */
-export function legacyWindowFloor(
-  uids: number[],
-  lastSeenUid: number,
-  size: number
-): number {
-  const seen = uids.filter((u) => u <= lastSeenUid).sort((a, b) => a - b);
-  return seen.length ? seen[Math.max(0, seen.length - size)] : lastSeenUid + 1;
-}
-
 export interface LocalState {
   id: string;
   uid: number;

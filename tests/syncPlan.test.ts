@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   diffFolder,
-  legacyWindowFloor,
   planBackfill,
   planNew,
 } from "@/lib/mail/syncPlan";
@@ -27,12 +26,6 @@ describe("plan de synchronisation", () => {
     expect(planBackfill(uids, 20, 2)).toEqual([9, 8]);
     expect(planBackfill(uids, 8, 2)).toEqual([3]);
     expect(planBackfill(uids, 3, 2)).toEqual([]);
-  });
-
-  it("situe la fenêtre déjà importée par l'ancienne version", () => {
-    expect(legacyWindowFloor(range(1, 200), 180, 60)).toBe(121);
-    expect(legacyWindowFloor([5, 6], 6, 60)).toBe(5);
-    expect(legacyWindowFloor([], 6, 60)).toBe(7);
   });
 
   it("repère les messages supprimés et les changements d'état", () => {

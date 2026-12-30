@@ -19,7 +19,6 @@ import { ensureMailbox, loadServerFolders } from "./imapFolders";
 import { parseMessage, type ParsedMessage } from "./messageParser";
 import {
   diffFolder,
-  legacyWindowFloor,
   planBackfill,
   planNew,
   type ServerState,
@@ -37,6 +36,9 @@ const PER_FOLDER_LIMIT = 60;
 const CHUNK_SIZE = 10;
 /** Derniers messages dont on suit l'état lu / favori / supprimé. */
 const RECONCILE_WINDOW = 200;
+/** Reprise de l'ancienne version : messages rattachés par dossier, et par lot. */
+const ADOPT_WINDOW = 1000;
+const ADOPT_CHUNK = 200;
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 /** Limites d'un batch Firestore : 500 écritures et ~10 Mio. */
 const MAX_BATCH_BYTES = 8_000_000;
@@ -218,7 +220,12 @@ interface ExistingDoc {
   primaryFolderId: string;
   imapFolderId: string | null;
   imapUid: number | null;
+  read: boolean;
+  starred: boolean;
 }
+
+/** Identifiant donné par l'ancienne version aux messages sans Message-ID. */
+const oldIdOf = (uid: number) => `uid_${uid}@imap`;
 
 async function findExisting(
   account: OwnedAccount,
@@ -231,7 +238,14 @@ async function findExisting(
       .collection(MESSAGES)
       .where("accountId", "==", account.id)
       .where("messageId", "in", unique.slice(i, i + 30))
-      .select("messageId", "primaryFolderId", "imapFolderId", "imapUid")
+      .select(
+        "messageId",
+        "primaryFolderId",
+        "imapFolderId",
+        "imapUid",
+        "read",
+        "starred"
+      )
       .get();
     snap.docs.forEach((d) => {
       const data = d.data();
@@ -240,6 +254,8 @@ async function findExisting(
         primaryFolderId: data.primaryFolderId,
         imapFolderId: data.imapFolderId ?? null,
         imapUid: data.imapUid ?? null,
+        read: Boolean(data.read),
+        starred: Boolean(data.starred),
       });
     });
   }
@@ -329,7 +345,9 @@ class AccountSync {
       const top = uids.length ? Math.max(...uids) : 0;
       await this.saveFolder(record, { lastSeenUid: top, backfillUid: top + 1 });
     } else {
-      if (record.backfillUid === undefined) await this.adoptLegacy(record, uids);
+      if (record.backfillUid === undefined && !(await this.adoptLegacy(record, uids))) {
+        return true;
+      }
       await this.reconcileState(record, uids);
     }
 
@@ -371,13 +389,18 @@ class AccountSync {
 
   /**
    * Dossier déjà synchronisé par l'ancienne version : rattache les messages
-   * connus à leur UID, sans réimporter ceux que l'utilisateur a supprimés.
+   * connus à leur UID. Rien d'ancien n'est importé : l'ancienne version
+   * supprimait sans prévenir le serveur, et ces messages réapparaîtraient.
+   * Renvoie faux si le temps manque : la passe suivante recommence.
    */
   private async adoptLegacy(record: FolderRecord, uids: number[]) {
-    const floor = legacyWindowFloor(uids, record.lastSeenUid, PER_FOLDER_LIMIT);
-    const seen = uids.filter((u) => u >= floor && u <= record.lastSeenUid);
-    if (seen.length) await this.importMessages(record, seen, true);
-    await this.saveFolder(record, { backfillUid: floor });
+    const seen = planBackfill(uids, record.lastSeenUid + 1, ADOPT_WINDOW);
+    for (let i = 0; i < seen.length; i += ADOPT_CHUNK) {
+      if (this.outOfTime) return false;
+      await this.importMessages(record, seen.slice(i, i + ADOPT_CHUNK), true);
+    }
+    await this.saveFolder(record, { backfillUid: 0 });
+    return true;
   }
 
   /** Répercute lu / favori / supprimé faits depuis un autre client. */
@@ -504,20 +527,35 @@ class AccountSync {
     );
     const idOf = (m: (typeof headers)[number]) =>
       m.envelope?.messageId?.trim() || `uid_${m.uid}@${record.id}`;
-    const existing = await findExisting(this.account, headers.map(idOf));
+    const ids = headers.map(idOf);
+    if (adoptOnly) ids.push(...headers.map((m) => oldIdOf(m.uid)));
+    const existing = await findExisting(this.account, ids);
+    const markSeen: number[] = [];
+    const markFlagged: number[] = [];
     const writer = new BatchWriter();
     const now = Timestamp.now();
     const missing = new Map<number, (typeof headers)[number]>();
     const blocked: number[] = [];
 
     for (const m of headers) {
-      const known = existing.get(idOf(m));
+      let known = existing.get(idOf(m));
+      if (!known && adoptOnly && !m.envelope?.messageId) {
+        const old = existing.get(oldIdOf(m.uid));
+        if (old?.primaryFolderId === record.id) known = old;
+      }
+      if (known && adoptOnly && !known.imapFolderId) {
+        // L'ancienne version gardait « lu » et « favori » pour elle : on les
+        // transmet au serveur, sinon la synchronisation les effacerait.
+        if (known.read && !m.flags?.has("\\Seen")) markSeen.push(m.uid);
+        if (known.starred && !m.flags?.has("\\Flagged")) markFlagged.push(m.uid);
+      }
       if (known) {
         if (known.imapFolderId === record.id && known.imapUid === m.uid) continue;
         if (!known.imapFolderId || known.imapFolderId === record.id) {
           known.imapFolderId = record.id;
           known.imapUid = m.uid;
           await writer.update(known.ref, {
+            messageId: idOf(m),
             imapFolderId: record.id,
             imapUid: m.uid,
           });
@@ -537,6 +575,16 @@ class AccountSync {
         } else {
           missing.set(m.uid, m);
         }
+      }
+    }
+
+    // Avant d'écrire les rattachements : un échec ici fera tout recommencer.
+    for (const [list, flag] of [
+      [markSeen, "\\Seen"],
+      [markFlagged, "\\Flagged"],
+    ] as const) {
+      if (list.length && !(await this.client.messageFlagsAdd(list, [flag], { uid: true }))) {
+        throw new Error(`Le serveur a refusé de marquer les messages ${flag}`);
       }
     }
 

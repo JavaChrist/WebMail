@@ -75,14 +75,16 @@ Vérifications : `npm run typecheck`, `npm run lint`, `npm test`.
 
 ## 🔄 Passer d'une version antérieure
 
-L'ordre compte :
+Les comptes, mots de passe, messages, brouillons, contacts et événements existants sont conservés. L'ordre compte :
 
-1. Ajouter `ENCRYPTION_KEY` (nouvelle valeur) à l'hébergement, en gardant `NEXT_PUBLIC_ENCRYPTION_KEY` pour l'instant.
-2. Déployer les index : `firebase deploy --only firestore:indexes --project <id>`, et attendre la fin de leur construction.
-3. Déployer l'application.
-4. Déployer les règles : `firebase deploy --only firestore:rules --project <id>`.
-5. Synchroniser chaque compte une fois : son mot de passe est rechiffré à ce moment.
+1. Déployer les index : `firebase deploy --only firestore:indexes --project <id>`, et attendre la fin de leur construction.
+2. Déployer l'application, sans rien changer aux variables. Les comptes existants continuent avec l'ancienne clé, et revenir à la version précédente reste possible.
+3. Vérifier la réception et l'envoi, puis déployer les règles : `firebase deploy --only firestore:rules --project <id>`.
+4. Ajouter `ENCRYPTION_KEY` (nouvelle valeur) et redéployer. Ne pas l'ajouter plus tôt : l'ancienne version l'utiliserait et ne saurait plus lire les mots de passe.
+5. Synchroniser chaque compte une fois : son mot de passe est rechiffré à ce moment. L'ancienne version ne peut plus le lire ensuite.
 6. Supprimer `NEXT_PUBLIC_ENCRYPTION_KEY`, redéployer, puis changer les mots de passe des boîtes, car l'ancienne clé était publique.
+
+À la première synchronisation, les états « lu » et « favori » enregistrés par l'ancienne version sont transmis au serveur de messagerie. Dans les dossiers déjà synchronisés, l'historique plus ancien n'est pas importé, pour ne pas faire réapparaître des messages supprimés. Supprimer puis recréer le compte importe les 90 derniers jours.
 
 ## 👥 Contribution
 
