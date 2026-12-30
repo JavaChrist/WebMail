@@ -1,7 +1,7 @@
 /* Service worker minimal (PWA) — cache du shell + offline basique.
    N'intercepte JAMAIS /api/* ni les origines externes (Firebase, OpenAI/Anthropic…). */
-const CACHE = "webmail-shell-v6";
-const SHELL = ["/", "/icone/app-icon.png", "/manifest.webmanifest"];
+const CACHE = "webmail-shell-v7";
+const SHELL = ["/", "/icone/app-icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -50,8 +50,11 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         return fetch(req)
           .then((res) => {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+            // Une erreur mise en cache resterait servie pour toujours.
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+            }
             return res;
           })
           .catch(() => cached || Response.error());

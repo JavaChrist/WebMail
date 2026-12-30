@@ -1,27 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Save, Trash2, Eye, EyeOff, Eraser } from "lucide-react";
+import {
+  X,
+  Save,
+  Trash2,
+  Eye,
+  EyeOff,
+  Eraser,
+  Loader2,
+  PlugZap,
+} from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { auth } from "@/config/firebase";
-import type { MailAccount, SignatureData } from "@/types/mail";
+import type { MailAccount } from "@/types/mail";
+import {
+  testConnection,
+  type ConnectionTestResult,
+  type MailAccountFormValues,
+} from "@/lib/mail/accountService";
 import { ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "@/lib/mail/constants";
 import MailSignatureEditor from "./MailSignatureEditor";
-
-export interface MailAccountFormValues {
-  email: string;
-  displayName: string;
-  password: string;
-  signature: string;
-  signatureData: SignatureData | null;
-  imapServer: string;
-  imapPort: number;
-  imapSecure: boolean;
-  smtpServer: string;
-  smtpPort: number;
-  smtpSecure: boolean;
-  color: string;
-}
 
 interface MailAccountModalProps {
   isOpen: boolean;
@@ -29,6 +28,7 @@ interface MailAccountModalProps {
   onClose: () => void;
   onSave: (values: MailAccountFormValues) => Promise<void>;
   onDelete?: (account: MailAccount) => Promise<void>;
+  onUnblock?: (account: MailAccount, email: string) => Promise<void>;
 }
 
 const empty: MailAccountFormValues = {
@@ -52,11 +52,15 @@ export default function MailAccountModal({
   onClose,
   onSave,
   onDelete,
+  onUnblock,
 }: MailAccountModalProps) {
   const { isDarkMode } = useTheme();
   const [values, setValues] = useState<MailAccountFormValues>(empty);
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<ConnectionTestResult | null>(null);
+  const accountId = account?.id;
 
   useEffect(() => {
     if (account) {
@@ -77,7 +81,10 @@ export default function MailAccountModal({
     } else {
       setValues(empty);
     }
-  }, [account, isOpen]);
+    setTest(null);
+    // Seulement à l'ouverture : débloquer un expéditeur ne doit pas effacer la saisie.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId, isOpen]);
 
   if (!isOpen) return null;
 
@@ -85,6 +92,19 @@ export default function MailAccountModal({
     key: K,
     value: MailAccountFormValues[K]
   ) => setValues((prev) => ({ ...prev, [key]: value }));
+
+  const handleTest = async () => {
+    setTesting(true);
+    setTest(null);
+    try {
+      setTest(await testConnection(values, account?.id));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Test impossible";
+      setTest({ ok: false, imapError: message, smtpError: null });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,6 +177,7 @@ export default function MailAccountModal({
                 type={showPassword ? "text" : "password"}
                 value={values.password}
                 onChange={(e) => set("password", e.target.value)}
+                autoComplete="new-password"
                 className={field}
                 required={!account}
               />
@@ -228,9 +249,35 @@ export default function MailAccountModal({
                 checked={values.smtpSecure}
                 onChange={(e) => set("smtpSecure", e.target.checked)}
               />
-              SMTP SSL
+              SMTP SSL (port 465)
             </label>
+            <button
+              type="button"
+              onClick={handleTest}
+              disabled={testing || !values.email || (!account && !values.password)}
+              className="flex items-center gap-1.5 text-sm font-medium text-blue-500 hover:underline disabled:opacity-40 disabled:no-underline"
+            >
+              {testing ? <Loader2 size={16} className="animate-spin" /> : <PlugZap size={16} />}
+              {testing ? "Test en cours…" : "Tester la connexion"}
+            </button>
           </div>
+          {test && (
+            <div className="text-sm space-y-1" role="status">
+              {test.ok ? (
+                <p className="text-green-500">
+                  Connexion réussie en réception (IMAP) et en envoi (SMTP).
+                </p>
+              ) : (
+                [test.imapError, test.smtpError]
+                  .filter(Boolean)
+                  .map((message) => (
+                    <p key={message} className="text-red-500">
+                      {message}
+                    </p>
+                  ))
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium mb-1">Couleur</label>
@@ -281,6 +328,35 @@ export default function MailAccountModal({
               accountId={account?.id ?? null}
             />
           </div>
+
+          {account && onUnblock && (account.blockedSenders ?? []).length > 0 && (
+            <div>
+              <span className="block text-sm font-medium mb-1">
+                Expéditeurs bloqués
+              </span>
+              <ul className="flex flex-wrap gap-2">
+                {account.blockedSenders?.map((email) => (
+                  <li
+                    key={email}
+                    className={`flex items-center gap-1 pl-3 pr-1 py-1 rounded-full text-sm ${
+                      isDarkMode ? "bg-gray-700" : "bg-gray-100"
+                    }`}
+                  >
+                    {email}
+                    <button
+                      type="button"
+                      title={`Débloquer ${email}`}
+                      aria-label={`Débloquer ${email}`}
+                      onClick={() => onUnblock(account, email)}
+                      className="p-1 rounded-full hover:bg-black/10"
+                    >
+                      <X size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div
             className={`flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 border-t ${

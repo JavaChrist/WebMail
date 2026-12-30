@@ -1,13 +1,14 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { auth } from "@/config/firebase";
 import { MailProvider } from "@/context/MailContext";
 import MailLayout from "@/components/mail/MailLayout";
 
 function EmailPageContent() {
   const router = useRouter();
+  const initialMessageId = useSearchParams().get("emailId");
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
@@ -30,7 +31,7 @@ function EmailPageContent() {
   }
 
   return (
-    <MailProvider>
+    <MailProvider initialMessageId={initialMessageId}>
       <MailLayout />
     </MailProvider>
   );

@@ -5,6 +5,7 @@ import { format, isToday } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { SEARCH_DEPTH } from "@/hooks/mail/useMailSearch";
 
 function formatDate(date: Date): string {
   if (isToday(date)) return format(date, "HH:mm", { locale: fr });
@@ -19,6 +20,7 @@ export default function MailSearchResults() {
     searchTerm,
     selectedMessage,
     openMessage,
+    openDraft,
     accounts,
     folderMap,
   } = useMail();
@@ -57,7 +59,9 @@ export default function MailSearchResults() {
         ) : searchResults.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full gap-2 opacity-50 px-6 text-center">
             <Search size={32} />
-            <p className="text-sm">Aucun message ne correspond à votre recherche.</p>
+            <p className="text-sm">
+              Aucun résultat parmi vos {SEARCH_DEPTH} messages les plus récents.
+            </p>
           </div>
         ) : (
           <ul
@@ -72,7 +76,9 @@ export default function MailSearchResults() {
               return (
                 <li
                   key={message.id}
-                  onClick={() => openMessage(message)}
+                  onClick={() =>
+                    message.isDraft ? openDraft(message) : openMessage(message)
+                  }
                   className={`flex flex-col gap-1 px-4 py-3 cursor-pointer transition-colors ${
                     isSelected
                       ? isDarkMode

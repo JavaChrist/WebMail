@@ -2,55 +2,23 @@
 import { useEffect, useState, useCallback } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { useRouter } from "next/navigation";
-import { auth, db } from "@/config/firebase";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { auth } from "@/config/firebase";
+import { listUnreadMessages } from "@/lib/mail/messageService";
+import type { MailMessage } from "@/types/mail";
 import { useTheme } from "@/context/ThemeContext";
-
-interface UnreadMessage {
-  id: string;
-  fromLabel: string;
-  subject: string;
-  timestamp: Date;
-}
 
 export default function AppPage() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [unreadEmails, setUnreadEmails] = useState<UnreadMessage[]>([]);
+  const [unreadEmails, setUnreadEmails] = useState<MailMessage[]>([]);
   const router = useRouter();
   const { isDarkMode } = useTheme();
 
-  const loadUnreadEmails = useCallback(async (userId: string) => {
+  const loadUnreadEmails = useCallback(async () => {
     try {
-      const messagesRef = collection(db, "mailMessages");
-      const q = query(
-        messagesRef,
-        where("userId", "==", userId),
-        where("read", "==", false)
-      );
-
-      const querySnapshot = await getDocs(q);
-      const messages: UnreadMessage[] = querySnapshot.docs.map((doc) => {
-        const data = doc.data();
-        const from = data.from || {};
-        const ts = data.timestamp;
-        const timestamp =
-          ts && typeof ts.toDate === "function"
-            ? ts.toDate()
-            : new Date(ts ?? Date.now());
-        return {
-          id: doc.id,
-          fromLabel: from.name || from.email || "(inconnu)",
-          subject: data.subject || "(sans objet)",
-          timestamp,
-        };
-      });
-
-      messages.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-      setUnreadEmails(messages.slice(0, 15));
+      setUnreadEmails(await listUnreadMessages(15));
     } catch (error) {
       console.error("Erreur lors du chargement des emails:", error);
-      setUnreadEmails([]);
     }
   }, []);
 
@@ -60,10 +28,10 @@ export default function AppPage() {
     const unsubscribe = onAuthStateChanged(auth, async (user: User | null) => {
       if (user) {
         setUserEmail(user.email);
-        await loadUnreadEmails(user.uid);
+        await loadUnreadEmails();
         refreshInterval = setInterval(() => {
-          loadUnreadEmails(user.uid);
-        }, 30000); // Rafraîchir toutes les 30 secondes
+          loadUnreadEmails();
+        }, 2 * 60 * 1000);
         setIsLoading(false);
       } else {
         setIsLoading(false);
@@ -159,14 +127,14 @@ export default function AppPage() {
                             isDarkMode ? "text-white" : "text-black"
                           }`}
                         >
-                          {email.fromLabel.replace(/['"]/g, "")}
+                          {email.from.name || email.from.email || "(inconnu)"}
                         </span>
                         <span
                           className={
                             isDarkMode ? "text-gray-300" : "text-gray-600"
                           }
                         >
-                          {email.subject}
+                          {email.subject || "(sans objet)"}
                         </span>
                       </div>
                     </div>

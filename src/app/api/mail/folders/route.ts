@@ -1,103 +1,66 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/config/firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
-import { verifyRequest, AuthError } from "@/lib/mail/apiAuth";
-import { FOLDER_ORDER } from "@/lib/mail/constants";
+import { loadOwnedAccount, withImap } from "@/lib/mail/accountAccess";
+import { ApiError, errorResponse, verifyRequest } from "@/lib/mail/apiAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
-const COLLECTION = "mailFolders";
-
-async function assertAccountOwner(accountId: string, uid: string) {
-  const snap = await adminDb.collection("mailAccounts").doc(accountId).get();
-  if (!snap.exists || snap.data()?.userId !== uid) {
-    throw new AuthError("Compte introuvable", 404);
-  }
-}
-
-export async function GET(request: Request) {
-  try {
-    const { uid } = await verifyRequest(request);
-    const { searchParams } = new URL(request.url);
-    const accountId = searchParams.get("accountId");
-    if (!accountId) {
-      return NextResponse.json({ error: "accountId requis" }, { status: 400 });
-    }
-    await assertAccountOwner(accountId, uid);
-    const snap = await adminDb
-      .collection(COLLECTION)
-      .where("accountId", "==", accountId)
-      .get();
-    const folders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    return NextResponse.json({ folders });
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    const { uid } = await verifyRequest(request);
-    const { accountId, name, parentFolderId } = await request.json();
-    if (!accountId || !name) {
-      return NextResponse.json(
-        { error: "accountId et name sont requis" },
-        { status: 400 }
-      );
-    }
-    await assertAccountOwner(accountId, uid);
-    const now = Timestamp.now();
-    const ref = await adminDb.collection(COLLECTION).add({
-      userId: uid,
-      accountId,
-      parentFolderId: parentFolderId ?? null,
-      name: String(name).trim(),
-      folderType: "custom",
-      systemFolder: false,
-      sortOrder: FOLDER_ORDER.custom,
-      imapPath: "",
-      unreadCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    });
-    return NextResponse.json({ id: ref.id });
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
-  }
-}
-
+/**
+ * Supprime un dossier personnalisé VIDE, dans l'application et sur le serveur.
+ * Un dossier non vide est refusé : ses messages deviendraient inaccessibles.
+ */
 export async function DELETE(request: Request) {
   try {
     const { uid } = await verifyRequest(request);
-    const { searchParams } = new URL(request.url);
-    const folderId = searchParams.get("folderId");
-    if (!folderId) {
-      return NextResponse.json({ error: "folderId requis" }, { status: 400 });
+    const folderId = new URL(request.url).searchParams.get("folderId");
+    if (!folderId || folderId.includes("/")) throw new ApiError("folderId requis");
+
+    const folders = adminDb.collection("mailFolders");
+    const ref = folders.doc(folderId);
+    const folder = (await ref.get()).data();
+    if (!folder || folder.userId !== uid) {
+      throw new ApiError("Dossier introuvable", 404);
     }
-    const ref = adminDb.collection(COLLECTION).doc(folderId);
-    const snap = await ref.get();
-    if (!snap.exists || snap.data()?.userId !== uid) {
-      return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 });
+    if (folder.systemFolder) {
+      throw new ApiError("Un dossier système ne peut pas être supprimé");
     }
-    if (snap.data()?.systemFolder) {
-      return NextResponse.json(
-        { error: "Un dossier système ne peut pas être supprimé" },
-        { status: 400 }
-      );
+    const notEmpty = () =>
+      new ApiError("Ce dossier contient des messages : déplacez-les d'abord", 409);
+    const local = await adminDb
+      .collection("mailMessages")
+      .where("primaryFolderId", "==", folderId)
+      .limit(1)
+      .get();
+    if (!local.empty) throw notEmpty();
+
+    if (folder.imapPath) {
+      const account = await loadOwnedAccount(folder.accountId, uid);
+      await withImap(account, async (client) => {
+        const boxes = await client.list();
+        const box = boxes.find((b) => b.path === folder.imapPath);
+        if (!box) return;
+        if (boxes.some((b) => b.parentPath === box.path)) {
+          throw new ApiError("Ce dossier contient des sous-dossiers", 409);
+        }
+        if (!box.flags.has("\\Noselect")) {
+          const status = await client.status(box.path, { messages: true });
+          if (!status || status.messages) throw notEmpty();
+        }
+        await client.mailboxDelete(box.path);
+      });
     }
-    await ref.delete();
+
+    const children = await folders.where("parentFolderId", "==", folderId).get();
+    const batch = adminDb.batch();
+    children.docs
+      .filter((c) => c.data().userId === uid)
+      .forEach((c) => batch.update(c.ref, { parentFolderId: null }));
+    batch.delete(ref);
+    await batch.commit();
     return NextResponse.json({ ok: true });
   } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
+    return errorResponse(error, "Erreur de suppression du dossier");
   }
 }

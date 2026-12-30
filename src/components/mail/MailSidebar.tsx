@@ -42,8 +42,6 @@ export default function MailSidebar({ collapsed = false }: MailSidebarProps) {
     treeByAccount,
     unreadByAccount,
     totalUnreadByAccount,
-    folderMap,
-    showToast,
   } = useMail();
 
   const [folderModal, setFolderModal] = useState<{
@@ -58,12 +56,6 @@ export default function MailSidebar({ collapsed = false }: MailSidebarProps) {
   const handleDropMessage = (messageId: string, folderId: string) => {
     const message = messages.find((m) => m.id === messageId);
     if (!message) return;
-    const targetFolder =
-      folderMap[folderId] ?? folders.find((f) => f.id === folderId);
-    if (targetFolder && targetFolder.accountId !== message.accountId) {
-      showToast("Déplacement inter-comptes non supporté", "error");
-      return;
-    }
     moveToFolder(message, folderId);
   };
 
@@ -245,19 +237,15 @@ export default function MailSidebar({ collapsed = false }: MailSidebarProps) {
       destructive
       confirmLabel="Vider"
       loading={emptying}
-      confirmDisabled={emptyCount === 0}
-      message={
-        emptyCount === null
-          ? "Cette action supprimera définitivement les messages de la corbeille. Action irréversible."
-          : emptyCount === 0
-          ? "La corbeille est déjà vide."
-          : `Cette action supprimera définitivement ${emptyCount} message(s). Action irréversible.`
-      }
+
+      message={`${
+        emptyCount ? `Les ${emptyCount} message(s)` : "Tous les messages"
+      } de la corbeille seront supprimés définitivement, y compris sur votre serveur de messagerie. Action irréversible.`}
       onCancel={() => setConfirmEmpty(null)}
       onConfirm={async () => {
         setEmptying(true);
         try {
-          await emptyTrash();
+          if (confirmEmpty) await emptyTrash(confirmEmpty.accountId);
         } finally {
           setEmptying(false);
           setConfirmEmpty(null);

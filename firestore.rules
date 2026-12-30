@@ -2,107 +2,70 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Fonction helper pour vérifier l'authentification
-    function isAuthenticated() {
-      return request.auth != null;
+    // Le document existant appartient à l'utilisateur. Vaut aussi pour les
+    // listes : Firestore refuse toute requête qui ne filtre pas sur `userId`.
+    function owns() {
+      return request.auth != null && resource.data.userId == request.auth.uid;
     }
 
-    // Fonction pour vérifier si l'utilisateur est le propriétaire
-    function isOwner(userId) {
-      return request.auth.uid == userId;
+    // Le document écrit appartient à l'utilisateur.
+    function writesOwn() {
+      return request.auth != null && request.resource.data.userId == request.auth.uid;
     }
 
-    // Règles pour emailAccounts - permettre queries avec where userId
-    match /emailAccounts/{accountId} {
-      allow read, write: if isAuthenticated() && 
-        (resource == null || isOwner(resource.data.userId));
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-      allow list: if isAuthenticated();
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    // Règles pour emailSettings - permettre queries avec where userId
-    match /emailSettings/{settingId} {
-      allow read, write: if isAuthenticated() && 
-        (resource == null || isOwner(resource.data.userId));
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-      allow list: if isAuthenticated();
+    match /contacts/{id} {
+      allow read, delete: if owns();
+      allow create: if writesOwn();
+      allow update: if owns() && writesOwn();
     }
 
-    // Règles pour emails
-    match /emails/{emailId} {
-      allow read, write: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+    match /events/{id} {
+      allow read, delete: if owns();
+      allow create: if writesOwn();
+      allow update: if owns() && writesOwn();
     }
 
-    // Règles pour contacts
-    match /contacts/{contactId} {
-      allow read, write: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+    // Comptes mail : création, suppression, mot de passe et serveurs passent
+    // par l'API, qui chiffre le mot de passe avec une clé inconnue du navigateur.
+    match /mailAccounts/{id} {
+      allow read: if owns();
+      allow update: if owns() && writesOwn()
+        && unchanged(['password', 'email', 'imapServer', 'imapPort', 'imapSecure',
+                      'smtpServer', 'smtpPort', 'smtpSecure']);
     }
 
-    // Règles pour events
-    match /events/{eventId} {
-      allow read, write: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+    function ownsAccount(accountId) {
+      return get(/databases/$(database)/documents/mailAccounts/$(accountId)).data.userId
+        == request.auth.uid;
     }
 
-    // Règles pour customFolders
-    match /customFolders/{folderId} {
-      allow read: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-      allow update, delete: if isAuthenticated() && isOwner(resource.data.userId);
+    // Dossiers mail : la suppression passe par l'API (dossier vide seulement).
+    match /mailFolders/{id} {
+      allow read: if owns();
+      allow create: if writesOwn() && ownsAccount(request.resource.data.accountId);
+      allow update: if owns() && writesOwn()
+        && unchanged(['accountId', 'systemFolder', 'folderType', 'imapPath'])
+        && (!resource.data.systemFolder || unchanged(['name']));
     }
 
-    // ===== Nouveau schéma mail (mailAccounts / mailFolders / mailMessages) =====
-
-    // Comptes mail
-    match /mailAccounts/{accountId} {
-      allow read, update, delete: if isAuthenticated() &&
-        (resource == null || isOwner(resource.data.userId));
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-      allow list: if isAuthenticated();
+    // Messages : le navigateur n'écrit que les brouillons. Lire, déplacer ou
+    // supprimer passe par l'API, qui agit aussi sur le serveur de messagerie.
+    match /mailMessages/{id} {
+      allow read: if owns();
+      allow create: if writesOwn() && request.resource.data.isDraft == true
+        && ownsAccount(request.resource.data.accountId);
+      allow update: if owns() && writesOwn() && request.resource.data.isDraft == true
+        && ownsAccount(request.resource.data.accountId);
     }
 
-    // Dossiers mail (les dossiers système ne peuvent être ni renommés ni supprimés)
-    match /mailFolders/{folderId} {
-      allow read: if isAuthenticated() &&
-        (resource == null || isOwner(resource.data.userId));
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-      allow delete: if isAuthenticated() && isOwner(resource.data.userId) &&
-        resource.data.systemFolder == false;
-      allow update: if isAuthenticated() && isOwner(resource.data.userId) &&
-        (resource.data.systemFolder == false ||
-          request.resource.data.name == resource.data.name);
-      allow list: if isAuthenticated();
-    }
-
-    // Messages mail
-    match /mailMessages/{messageId} {
-      allow read, update, delete: if isAuthenticated() &&
-        (resource == null || isOwner(resource.data.userId));
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-      allow list: if isAuthenticated();
-    }
-
-    // Règles pour les sous-collections
-    match /{path=**}/emails/{email} {
-      allow read, write: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-    }
-
-    match /{path=**}/contacts/{contact} {
-      allow read, write: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-    }
-
-    match /{path=**}/events/{event} {
-      allow read, write: if isAuthenticated() && isOwner(resource.data.userId);
-      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
-    }
-
-    // Règle par défaut - refuser tout accès non autorisé
+    // Tout le reste est refusé, dont les anciennes collections (emailAccounts,
+    // emailSettings, emails, customFolders) que l'application n'utilise plus.
     match /{document=**} {
       allow read, write: if false;
     }
   }
-} 
+}

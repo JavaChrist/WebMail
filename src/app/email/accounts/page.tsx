@@ -9,14 +9,13 @@ import { auth } from "@/config/firebase";
 import type { MailAccount } from "@/types/mail";
 import {
   getAccountsByUser,
-  createAccount,
-  updateAccount,
   deleteAccount,
+  removeBlockedSender,
+  saveAccount,
   setActiveAccount,
-} from "@/lib/mail/accountService";
-import MailAccountModal, {
   type MailAccountFormValues,
-} from "@/components/mail/MailAccountModal";
+} from "@/lib/mail/accountService";
+import MailAccountModal from "@/components/mail/MailAccountModal";
 import MailConfirmModal from "@/components/mail/MailConfirmModal";
 
 interface ToastMsg {
@@ -71,47 +70,8 @@ export default function EmailAccountsPage() {
       return;
     }
     try {
-      if (editing) {
-        await updateAccount(
-          editing.id,
-          {
-            email: values.email,
-            displayName: values.displayName,
-            signature: values.signature,
-            signatureData: values.signatureData,
-            password: values.password,
-            imapServer: values.imapServer,
-            imapPort: values.imapPort,
-            imapSecure: values.imapSecure,
-            smtpServer: values.smtpServer,
-            smtpPort: values.smtpPort,
-            smtpSecure: values.smtpSecure,
-            color: values.color,
-          },
-          { encrypt: true }
-        );
-        showToast("Compte mis à jour");
-      } else {
-        await createAccount(
-          {
-            userId: user.uid,
-            email: values.email,
-            displayName: values.displayName,
-            signature: values.signature,
-            signatureData: values.signatureData,
-            password: values.password,
-            imapServer: values.imapServer,
-            imapPort: values.imapPort,
-            imapSecure: values.imapSecure,
-            smtpServer: values.smtpServer,
-            smtpPort: values.smtpPort,
-            smtpSecure: values.smtpSecure,
-            color: values.color,
-          },
-          { encrypt: true }
-        );
-        showToast("Compte créé, dossiers système initialisés");
-      }
+      await saveAccount(user.uid, values, editing?.id);
+      showToast(editing ? "Compte mis à jour" : "Compte créé");
       setModalOpen(false);
       setEditing(null);
       await load();
@@ -121,6 +81,19 @@ export default function EmailAccountsPage() {
         error instanceof Error ? error.message : "Erreur lors de la sauvegarde",
         "error"
       );
+    }
+  };
+
+  const handleUnblock = async (account: MailAccount, email: string) => {
+    try {
+      await removeBlockedSender(account.id, email);
+      setEditing({
+        ...account,
+        blockedSenders: (account.blockedSenders ?? []).filter((e) => e !== email),
+      });
+      await load();
+    } catch {
+      showToast("L'expéditeur n'a pas pu être débloqué", "error");
     }
   };
 
@@ -279,6 +252,7 @@ export default function EmailAccountsPage() {
         }}
         onSave={handleSave}
         onDelete={requestDelete}
+        onUnblock={handleUnblock}
       />
 
       <MailConfirmModal
@@ -295,7 +269,7 @@ export default function EmailAccountsPage() {
         }
         message={
           deleteTarget
-            ? `Supprimer le compte ${deleteTarget.email} ? Cette action supprimera définitivement le compte ET tous ses dossiers et messages locaux. Action irréversible.`
+            ? `Supprimer le compte ${deleteTarget.email} ? Cette action supprimera définitivement le compte ET tous ses dossiers et messages dans WebMail (votre boîte chez l'hébergeur n'est pas touchée). Action irréversible.`
             : ""
         }
         onCancel={() => setDeleteTarget(null)}

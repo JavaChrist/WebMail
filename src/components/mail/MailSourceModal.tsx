@@ -1,31 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Copy, Check } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
-import type { MailMessage, MailAddress } from "@/types/mail";
+import type { MailMessage } from "@/types/mail";
+import { fetchSource } from "@/lib/mail/messageExport";
 
-function addr(a: MailAddress): string {
-  return a.name ? `${a.name} <${a.email}>` : a.email;
-}
-function addrs(list?: MailAddress[]): string {
-  return (list ?? []).map(addr).join(", ");
-}
-
-function buildSource(m: MailMessage): string {
-  const headers = [
-    `De      : ${addr(m.from)}`,
-    `À       : ${addrs(m.to) || "—"}`,
-    m.cc && m.cc.length ? `Cc      : ${addrs(m.cc)}` : null,
-    `Objet   : ${m.subject || "(sans objet)"}`,
-    `Date    : ${m.timestamp.toLocaleString("fr-FR")}`,
-    m.messageId ? `Message-ID : ${m.messageId}` : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-  const body = m.contentHtml || m.contentText || "(message vide)";
-  return `${headers}\n\n--- HTML / Contenu brut ---\n\n${body}`;
-}
+/** Au-delà, l'affichage fige le navigateur (pièces jointes en base64). */
+const MAX_SOURCE_CHARS = 300_000;
 
 interface MailSourceModalProps {
   message: MailMessage | null;
@@ -38,9 +20,29 @@ export default function MailSourceModal({
 }: MailSourceModalProps) {
   const { isDarkMode } = useTheme();
   const [copied, setCopied] = useState(false);
+  const [source, setSource] = useState("");
+
+  useEffect(() => {
+    if (!message) return;
+    let cancelled = false;
+    setSource("Chargement…");
+    fetchSource(message)
+      .then((blob) => blob.text())
+      .catch((error: Error) => `Source indisponible : ${error.message}`)
+      .then((text) => {
+        if (cancelled) return;
+        setSource(
+          text.length > MAX_SOURCE_CHARS
+            ? `${text.slice(0, MAX_SOURCE_CHARS)}\n\n[… suite masquée : téléchargez le .eml pour la source complète]`
+            : text
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [message]);
 
   if (!message) return null;
-  const source = buildSource(message);
 
   const handleCopy = async () => {
     try {

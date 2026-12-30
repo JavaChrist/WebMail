@@ -3,34 +3,37 @@ import {
   query,
   where,
   getDocs,
-  getDoc,
-  addDoc,
   updateDoc,
-  deleteDoc,
   doc,
   writeBatch,
+  arrayRemove,
   arrayUnion,
   Timestamp,
 } from "firebase/firestore";
 import { db } from "@/config/firebase";
-import type {
-  MailAccount,
-  CreateMailAccountInput,
-  UpdateMailAccountInput,
-  SignatureData,
-} from "@/types/mail";
+import type { MailAccount, SignatureData } from "@/types/mail";
+import { apiFetch, apiJson } from "./apiClient";
 import { DEFAULT_ACCOUNT_COLOR } from "./constants";
-import { encryptPassword } from "./crypto";
+import { toDate } from "./firestoreMap";
 import { createDefaultFolders } from "./folderService";
 
 const COLLECTION = "mailAccounts";
 
-function toDate(value: unknown): Date {
-  if (value instanceof Timestamp) return value.toDate();
-  if (value instanceof Date) return value;
-  if (typeof value === "string" || typeof value === "number")
-    return new Date(value);
-  return new Date();
+/** Valeurs du formulaire de compte. */
+export interface MailAccountFormValues {
+  email: string;
+  displayName: string;
+  /** Vide = conserver le mot de passe enregistré. */
+  password: string;
+  signature: string;
+  signatureData: SignatureData | null;
+  imapServer: string;
+  imapPort: number;
+  imapSecure: boolean;
+  smtpServer: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  color: string;
 }
 
 function mapAccount(id: string, data: Record<string, unknown>): MailAccount {
@@ -41,7 +44,6 @@ function mapAccount(id: string, data: Record<string, unknown>): MailAccount {
     displayName: (data.displayName as string) ?? (data.email as string),
     signature: data.signature as string | undefined,
     signatureData: (data.signatureData as SignatureData) ?? null,
-    password: (data.password as string) ?? "",
     imapServer: (data.imapServer as string) ?? "",
     imapPort: (data.imapPort as number) ?? 993,
     imapSecure: data.imapSecure !== undefined ? Boolean(data.imapSecure) : true,
@@ -79,6 +81,16 @@ export async function addBlockedSender(
   });
 }
 
+export async function removeBlockedSender(
+  accountId: string,
+  email: string
+): Promise<void> {
+  await updateDoc(doc(db, COLLECTION, accountId), {
+    blockedSenders: arrayRemove(email),
+    updatedAt: Timestamp.now(),
+  });
+}
+
 export async function getAccountsByUser(
   userId: string
 ): Promise<MailAccount[]> {
@@ -89,105 +101,41 @@ export async function getAccountsByUser(
     .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
-export async function getAccount(
-  accountId: string
-): Promise<MailAccount | null> {
-  const snap = await getDoc(doc(db, COLLECTION, accountId));
-  if (!snap.exists()) return null;
-  return mapAccount(snap.id, snap.data());
-}
-
-export async function createAccount(
-  input: CreateMailAccountInput,
-  options: { encrypt?: boolean } = {}
-): Promise<MailAccount> {
-  const existing = await getAccountsByUser(input.userId);
-  const now = Timestamp.now();
-  const password =
-    options.encrypt && input.password
-      ? encryptPassword(input.password)
-      : input.password;
-
-  const payload = {
-    userId: input.userId,
-    email: input.email,
-    displayName: input.displayName || input.email,
-    signature: input.signature ?? "",
-    signatureData: input.signatureData ?? null,
-    password,
-    imapServer: input.imapServer,
-    imapPort: input.imapPort,
-    imapSecure: input.imapSecure,
-    smtpServer: input.smtpServer,
-    smtpPort: input.smtpPort,
-    smtpSecure: input.smtpSecure,
-    color: input.color ?? DEFAULT_ACCOUNT_COLOR,
-    icon: input.icon ?? "",
-    isActive: input.isActive ?? existing.length === 0,
-    sortOrder: input.sortOrder ?? existing.length,
-    createdAt: now,
-    updatedAt: now,
-    lastSyncAt: null,
-  };
-
-  const ref = await addDoc(collection(db, COLLECTION), payload);
-  const account = mapAccount(ref.id, payload);
-  await createDefaultFolders(input.userId, ref.id);
-  return account;
-}
-
-export async function updateAccount(
-  accountId: string,
-  input: UpdateMailAccountInput,
-  options: { encrypt?: boolean } = {}
+/** Crée ou modifie un compte. Le mot de passe est chiffré côté serveur. */
+export async function saveAccount(
+  userId: string,
+  values: MailAccountFormValues,
+  accountId?: string
 ): Promise<void> {
-  const payload: Record<string, unknown> = { ...input, updatedAt: Timestamp.now() };
-  if (input.password !== undefined && input.password !== "") {
-    payload.password = options.encrypt
-      ? encryptPassword(input.password)
-      : input.password;
-  } else {
-    delete payload.password;
-  }
-  await updateDoc(doc(db, COLLECTION, accountId), payload as Record<string, any>);
+  const { id } = await apiJson<{ id: string }>("/api/mail/accounts", {
+    ...values,
+    accountId,
+  });
+  if (!accountId) await createDefaultFolders(userId, id);
 }
 
-/** Supprime par lots tous les documents d'une collection liés au compte (scoping strict). */
-async function deleteByAccount(
-  collectionName: string,
-  accountId: string,
-  userId?: string
-): Promise<number> {
-  const constraints = [where("accountId", "==", accountId)];
-  if (userId) constraints.push(where("userId", "==", userId));
-  const snap = await getDocs(query(collection(db, collectionName), ...constraints));
-  const docs = snap.docs;
-  for (let i = 0; i < docs.length; i += 400) {
-    const batch = writeBatch(db);
-    docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
-    await batch.commit();
-  }
-  return docs.length;
+export interface ConnectionTestResult {
+  ok: boolean;
+  imapError: string | null;
+  smtpError: string | null;
 }
 
-/**
- * Supprime un compte ET, en cascade, tous ses dossiers (`mailFolders`) et
- * messages (`mailMessages`), scopés par `accountId` (+ `userId` du compte),
- * par lots ≤ 400 docs. Évite les dossiers/messages orphelins.
- */
+export function testConnection(
+  values: MailAccountFormValues,
+  accountId?: string
+): Promise<ConnectionTestResult> {
+  return apiJson("/api/mail/test-connection", { ...values, accountId });
+}
+
+/** Supprime le compte, ses dossiers et ses messages (rien sur le serveur mail). */
 export async function deleteAccount(
   accountId: string
 ): Promise<{ folders: number; messages: number }> {
-  const accSnap = await getDoc(doc(db, COLLECTION, accountId));
-  const userId = accSnap.exists()
-    ? (accSnap.data().userId as string | undefined)
-    : undefined;
-
-  const messages = await deleteByAccount("mailMessages", accountId, userId);
-  const folders = await deleteByAccount("mailFolders", accountId, userId);
-  await deleteDoc(doc(db, COLLECTION, accountId));
-
-  return { folders, messages };
+  const res = await apiFetch(
+    `/api/mail/accounts?accountId=${encodeURIComponent(accountId)}`,
+    { method: "DELETE" }
+  );
+  return res.json();
 }
 
 export async function setActiveAccount(

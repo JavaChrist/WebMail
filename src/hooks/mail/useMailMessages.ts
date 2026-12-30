@@ -1,14 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MailMessage } from "@/types/mail";
-import {
-  listMessagesByFolder,
-  markRead as markReadService,
-  toggleStar as toggleStarService,
-  moveMessage as moveMessageService,
-  deleteMessagePermanently,
-} from "@/lib/mail/messageService";
+import { listMessagesByFolder } from "@/lib/mail/messageService";
+
+const PAGE_SIZE = 50;
+
+/** Modification locale d'un message ; `null` le retire de la liste. */
+export type MessagePatch = Partial<MailMessage> | null;
+
+export function applyPatch(
+  list: MailMessage[],
+  ids: Set<string>,
+  patch: MessagePatch
+): MailMessage[] {
+  return patch
+    ? list.map((m) => (ids.has(m.id) ? { ...m, ...patch } : m))
+    : list.filter((m) => !ids.has(m.id));
+}
 
 export function useMailMessages(
   accountId: string | null,
@@ -16,102 +25,48 @@ export function useMailMessages(
 ) {
   const [messages, setMessages] = useState<MailMessage[]>([]);
   const [loading, setLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [hasMore, setHasMore] = useState(false);
+  const sizeRef = useRef(PAGE_SIZE);
+  // Numéro de la dernière requête : une réponse en retard (dossier quitté
+  // entre-temps) ne doit pas remplacer la liste affichée.
+  const requestRef = useRef(0);
 
-  const reload = useCallback(async () => {
-    if (!accountId || !folderId) {
-      setMessages([]);
-      return;
-    }
-    setLoading(true);
+  const load = useCallback(async () => {
+    const request = ++requestRef.current;
+    if (!accountId || !folderId) return;
     try {
-      const list = await listMessagesByFolder(accountId, folderId);
+      const size = sizeRef.current;
+      const list = await listMessagesByFolder(accountId, folderId, size);
+      if (request !== requestRef.current) return;
       setMessages(list);
+      setHasMore(list.length === size);
     } catch (error) {
       console.error("Erreur lors du chargement des messages:", error);
-    } finally {
-      setLoading(false);
     }
   }, [accountId, folderId]);
 
   useEffect(() => {
-    reload();
-  }, [reload]);
-
-  const filteredMessages = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    if (!term) return messages;
-    return messages.filter((m) => {
-      const haystack = [
-        m.subject,
-        m.from.email,
-        m.from.name ?? "",
-        m.snippet ?? "",
-        ...m.to.map((t) => `${t.email} ${t.name ?? ""}`),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(term);
+    sizeRef.current = PAGE_SIZE;
+    setMessages([]);
+    setHasMore(false);
+    setLoading(true);
+    let cancelled = false;
+    load().finally(() => {
+      if (!cancelled) setLoading(false);
     });
-  }, [messages, searchTerm]);
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
 
-  const markRead = useCallback(async (messageId: string, read: boolean) => {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === messageId ? { ...m, read } : m))
-    );
-    try {
-      await markReadService(messageId, read);
-    } catch (error) {
-      console.error("Erreur lors du marquage lu/non lu:", error);
-    }
+  const loadMore = useCallback(() => {
+    sizeRef.current += PAGE_SIZE;
+    return load();
+  }, [load]);
+
+  const patch = useCallback((ids: Set<string>, value: MessagePatch) => {
+    setMessages((prev) => applyPatch(prev, ids, value));
   }, []);
 
-  const toggleStar = useCallback(
-    async (messageId: string, starred: boolean) => {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, starred } : m))
-      );
-      try {
-        await toggleStarService(messageId, starred);
-      } catch (error) {
-        console.error("Erreur lors du marquage favori:", error);
-      }
-    },
-    []
-  );
-
-  const moveMessage = useCallback(
-    async (messageId: string, targetFolderId: string) => {
-      setMessages((prev) => prev.filter((m) => m.id !== messageId));
-      try {
-        await moveMessageService(messageId, targetFolderId);
-      } catch (error) {
-        console.error("Erreur lors du déplacement du message:", error);
-        await reload();
-      }
-    },
-    [reload]
-  );
-
-  const deleteMessage = useCallback(async (messageId: string) => {
-    setMessages((prev) => prev.filter((m) => m.id !== messageId));
-    try {
-      await deleteMessagePermanently(messageId);
-    } catch (error) {
-      console.error("Erreur lors de la suppression du message:", error);
-    }
-  }, []);
-
-  return {
-    messages: filteredMessages,
-    rawMessages: messages,
-    loading,
-    searchTerm,
-    setSearchTerm,
-    reload,
-    markRead,
-    toggleStar,
-    moveMessage,
-    deleteMessage,
-  };
+  return { messages, loading, hasMore, loadMore, reload: load, patch };
 }

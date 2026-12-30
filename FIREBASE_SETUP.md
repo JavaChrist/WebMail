@@ -1,14 +1,10 @@
 # Configuration Firebase pour WebMail
 
-## Problème actuel
-
-Erreur d'authentification Firebase Admin : `16 UNAUTHENTICATED`
-
-## Solution
+Sans les variables ci-dessous, Firebase Admin répond `16 UNAUTHENTICATED`.
 
 ### 1. Configurer les variables d'environnement
 
-Créez un fichier `.env.local` à la racine du projet avec :
+Copiez `.env.example` en `.env.local`. Exemple pour ce projet :
 
 ```bash
 # Configuration Firebase Client (Frontend)
@@ -24,8 +20,9 @@ FIREBASE_ADMIN_PROJECT_ID=webmail-b926e
 FIREBASE_ADMIN_CLIENT_EMAIL=firebase-adminsdk-xxxx@webmail-b926e.iam.gserviceaccount.com
 FIREBASE_ADMIN_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nvotre_cle_privee\n-----END PRIVATE KEY-----\n"
 
-# Clé de chiffrement pour les mots de passe email
-NEXT_PUBLIC_ENCRYPTION_KEY=une_cle_secrete_forte_de_32_caracteres
+# Clé de chiffrement des mots de passe email, côté serveur uniquement
+# (générer avec : openssl rand -base64 32)
+ENCRYPTION_KEY=une_cle_secrete_forte
 ```
 
 ### 2. Récupérer les valeurs depuis Firebase Console
@@ -37,16 +34,20 @@ NEXT_PUBLIC_ENCRYPTION_KEY=une_cle_secrete_forte_de_32_caracteres
    - Paramètres du projet > Comptes de service > Générer une nouvelle clé privée
    - Copiez les valeurs du fichier JSON téléchargé
 
-### 3. Alternative avec fichier de service account
+### 3. Alternative avec le fichier de compte de service
 
-Si vous préférez utiliser le fichier JSON :
+Gardez le fichier JSON hors du dépôt et indiquez son chemin :
 
-1. Renommez `webmail-b926e-firebase-adminsdk-ma0c3-ac85ebac4f.json` en `firebase-admin-key.json`
-2. Modifiez `src/config/firebase-admin.ts` pour utiliser ce fichier
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=/chemin/vers/compte-de-service.json
+```
 
-### 4. Nettoyer les configurations corrompues
+### 4. Déployer les index et les règles Firestore
 
-Connectez-vous à l'application et supprimez les configurations email avec des serveurs incorrects (ionos.smtp.fr au lieu de smtp.ionos.com).
+```bash
+firebase deploy --only firestore:indexes --project webmail-b926e
+firebase deploy --only firestore:rules --project webmail-b926e
+```
 
 ### 5. Redémarrer l'application
 

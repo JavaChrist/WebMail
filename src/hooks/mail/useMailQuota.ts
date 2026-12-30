@@ -67,10 +67,12 @@ export function useMailQuota(accountId: string | null) {
     refresh();
   }, [accountId, refresh]);
 
+  const refreshQuota = useCallback(() => refresh(true), [refresh]);
+
   return {
     quota,
     quotaLoading: loading,
     quotaChecked: checked,
-    refreshQuota: () => refresh(true),
+    refreshQuota,
   };
 }

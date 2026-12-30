@@ -9,25 +9,42 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { auth } from "@/config/firebase";
-import type { MailFolder, MailFolderNode, MailMessage } from "@/types/mail";
+import type {
+  ComposeDraft,
+  ComposePrefill,
+  FolderType,
+  MailFolder,
+  MailFolderNode,
+  MailMessage,
+} from "@/types/mail";
 import { useMailAccounts } from "@/hooks/mail/useMailAccounts";
 import { useMailFolders } from "@/hooks/mail/useMailFolders";
-import { useMailMessages } from "@/hooks/mail/useMailMessages";
-import { useMailCompose, type ComposePrefill } from "@/hooks/mail/useMailCompose";
+import { useMailMessages, type MessagePatch } from "@/hooks/mail/useMailMessages";
+import { useMailCompose } from "@/hooks/mail/useMailCompose";
 import { useMailQuota, type MailQuota } from "@/hooks/mail/useMailQuota";
 import { useMailViewMode, type MailViewMode } from "@/hooks/mail/useMailViewMode";
-import { useAllFolders } from "@/hooks/mail/useAllFolders";
 import { useMailSearch } from "@/hooks/mail/useMailSearch";
-import {
-  countMessagesInFolder,
-  emptyFolder,
-  saveDraft as saveDraftService,
-  deleteMessagePermanently,
-} from "@/lib/mail/messageService";
+import { apiJson } from "@/lib/mail/apiClient";
 import { addBlockedSender } from "@/lib/mail/accountService";
+import { buildFromDraft } from "@/lib/mail/compose";
+import type { MessageAction } from "@/lib/mail/messageActions";
+import {
+  countMessages,
+  emptyTrash as emptyTrashService,
+  getMessage,
+  runMessageAction,
+  saveDraft as saveDraftService,
+} from "@/lib/mail/messageService";
 
 const AUTO_SYNC_MS = 5 * 60 * 1000;
+/** À l'ouverture, on synchronise si la dernière synchro est plus ancienne. */
+const STALE_MS = 2 * 60 * 1000;
+/** Passes enchaînées pour importer l'historique d'un compte. */
+const MAX_SYNC_PASSES = 20;
+
+/** Une action porte sur un message ou sur une sélection. */
+type Targets = MailMessage | MailMessage[];
+const toList = (targets: Targets) => (Array.isArray(targets) ? targets : [targets]);
 
 interface ToastState {
   message: string;
@@ -42,16 +59,14 @@ interface MailContextValue {
   selectAccount: (id: string) => Promise<void>;
   reloadAccounts: () => Promise<void>;
 
-  folders: ReturnType<typeof useMailFolders>["folders"];
-  folderTree: ReturnType<typeof useMailFolders>["tree"];
+  folders: MailFolder[];
+  folderTree: MailFolderNode[];
   unreadCounts: Record<string, number>;
   totalUnread: number;
   foldersLoading: boolean;
-  reloadFolders: () => Promise<void>;
   createFolder: (name: string, parentId?: string | null) => Promise<void>;
   renameFolder: (folderId: string, name: string) => Promise<void>;
   removeFolder: (folderId: string) => Promise<void>;
-  moveFolder: (folderId: string, parentId: string | null) => Promise<void>;
 
   selectedFolderId: string | null;
   selectFolder: (folderId: string) => void;
@@ -67,6 +82,8 @@ interface MailContextValue {
   searchTerm: string;
   setSearchTerm: (term: string) => void;
   reloadMessages: () => Promise<void>;
+  hasMoreMessages: boolean;
+  loadMoreMessages: () => Promise<void>;
 
   searchActive: boolean;
   searchResults: MailMessage[];
@@ -75,23 +92,23 @@ interface MailContextValue {
   selectedMessage: MailMessage | null;
   openMessage: (message: MailMessage) => void;
   closeMessage: () => void;
-  markRead: (message: MailMessage, read: boolean) => Promise<void>;
-  toggleStar: (message: MailMessage) => Promise<void>;
-  moveToFolder: (message: MailMessage, folderId: string) => Promise<void>;
-  archiveMessage: (message: MailMessage) => Promise<void>;
-  trashMessage: (message: MailMessage) => Promise<void>;
-  spamMessage: (message: MailMessage) => Promise<void>;
+  markRead: (targets: Targets, read: boolean) => Promise<void>;
+  setStarred: (targets: Targets, starred: boolean) => Promise<void>;
+  moveToFolder: (targets: Targets, folderId: string) => Promise<void>;
+  archiveMessage: (targets: Targets) => Promise<void>;
+  trashMessage: (targets: Targets) => Promise<void>;
+  spamMessage: (targets: Targets) => Promise<void>;
   blockSender: (message: MailMessage) => Promise<void>;
-  emptyTrash: () => Promise<void>;
+  emptyTrash: (accountId: string) => Promise<void>;
   countFolderMessages: (folderId: string) => Promise<number>;
 
-  isComposeOpen: boolean;
-  composeDraft: ReturnType<typeof useMailCompose>["draft"];
+  composeDraft: ComposeDraft | null;
   openCompose: (prefill?: ComposePrefill) => void;
   openDraft: (message: MailMessage) => void;
   closeCompose: () => void;
   updateDraft: ReturnType<typeof useMailCompose>["updateDraft"];
-  saveDraft: (attachments?: MailMessage["attachments"]) => Promise<void>;
+  /** Enregistre le brouillon et ferme la fenêtre ; faux en cas d'échec. */
+  saveDraft: () => Promise<boolean>;
   discardDraft: (id: string) => Promise<void>;
 
   syncing: boolean;
@@ -111,214 +128,300 @@ interface MailContextValue {
 
 const MailContext = createContext<MailContextValue | undefined>(undefined);
 
-export function MailProvider({ children }: { children: React.ReactNode }) {
-  const accountsApi = useMailAccounts();
-  const { activeAccountId } = accountsApi;
+const NO_FOLDERS: MailFolder[] = [];
+const NO_TREE: MailFolderNode[] = [];
+const NO_COUNTS: Record<string, number> = {};
 
-  const foldersApi = useMailFolders(activeAccountId);
+interface MailProviderProps {
+  children: React.ReactNode;
+  /** Message à ouvrir au chargement (lien « /email?emailId=… »). */
+  initialMessageId?: string | null;
+}
+
+export function MailProvider({ children, initialMessageId }: MailProviderProps) {
+  const {
+    accounts,
+    activeAccount,
+    activeAccountId,
+    loading: accountsLoading,
+    selectAccount,
+    reload: reloadAccounts,
+  } = useMailAccounts();
+  const accountIds = useMemo(() => accounts.map((a) => a.id), [accounts]);
+
+  const foldersApi = useMailFolders(accountIds, activeAccountId);
+  const { foldersByAccount, folderMap, adjustUnread } = foldersApi;
+  const reloadFolders = foldersApi.reload;
+  const folders =
+    (activeAccountId && foldersByAccount[activeAccountId]) || NO_FOLDERS;
+  const folderTree =
+    (activeAccountId && foldersApi.treeByAccount[activeAccountId]) || NO_TREE;
+  const unreadCounts =
+    (activeAccountId && foldersApi.unreadByAccount[activeAccountId]) || NO_COUNTS;
+
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-
   const messagesApi = useMailMessages(activeAccountId, selectedFolderId);
-  const composeApi = useMailCompose();
+  const { reload: reloadMessages, patch: patchMessages } = messagesApi;
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const searchApi = useMailSearch(searchTerm);
+  const { refresh: refreshSearch, patch: patchSearch } = searchApi;
+
+  const { draft: composeDraft, ...composeApi } = useMailCompose();
+  const { openCompose: startCompose, closeCompose, updateDraft } = composeApi;
   const quotaApi = useMailQuota(activeAccountId);
   const { viewMode, setViewMode } = useMailViewMode();
 
-  const accountIds = useMemo(
-    () => accountsApi.accounts.map((a) => a.id),
-    [accountsApi.accounts]
-  );
-  const allFoldersApi = useAllFolders(accountIds);
-
-  const [selectedMessage, setSelectedMessage] = useState<MailMessage | null>(
-    null
-  );
+  const [selectedMessage, setSelectedMessage] = useState<MailMessage | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
-
-  const searchApi = useMailSearch(
-    messagesApi.searchTerm,
-    auth.currentUser?.uid ?? null
-  );
-
-  const pendingFolderRef = useRef<string | null>(null);
-  const syncingRef = useRef(false);
-  syncingRef.current = syncing;
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const showToast = useCallback(
     (message: string, type: "success" | "error" = "success") => {
+      clearTimeout(toastTimer.current);
       setToast({ message, type });
-      setTimeout(() => setToast(null), 3000);
+      // Une erreur demande plus de temps de lecture qu'une confirmation.
+      toastTimer.current = setTimeout(
+        () => setToast(null),
+        type === "error" ? 6000 : 3000
+      );
     },
     []
   );
+  const showError = useCallback(
+    (error: unknown, fallback: string) =>
+      showToast(error instanceof Error ? error.message : fallback, "error"),
+    [showToast]
+  );
+
+  // ---------- Sélection du dossier et du message ----------
+
+  /** Dossier (et message) à ouvrir une fois les dossiers du compte chargés. */
+  const pendingRef = useRef<{ folderId: string; message?: MailMessage } | null>(null);
 
   useEffect(() => {
+    const pending = pendingRef.current;
+    if (pending && folders.some((f) => f.id === pending.folderId)) {
+      pendingRef.current = null;
+      setSelectedFolderId(pending.folderId);
+      setSelectedMessage(pending.message ?? null);
+      return;
+    }
     setSelectedFolderId((current) => {
-      const pending = pendingFolderRef.current;
-      if (pending && foldersApi.folders.some((f) => f.id === pending)) {
-        pendingFolderRef.current = null;
-        return pending;
-      }
-      if (current && foldersApi.folders.some((f) => f.id === current)) {
-        return current;
-      }
-      const inbox = foldersApi.findByType("inbox");
-      return inbox ? inbox.id : foldersApi.folders[0]?.id ?? null;
+      if (current && folders.some((f) => f.id === current)) return current;
+      const inbox = folders.find((f) => f.folderType === "inbox") ?? folders[0];
+      return inbox?.id ?? null;
     });
-  }, [foldersApi.folders, foldersApi.findByType]);
+  }, [folders]);
 
-  useEffect(() => {
-    setSelectedMessage(null);
-  }, [selectedFolderId, activeAccountId]);
+  const switchAccount = useCallback(
+    async (id: string) => {
+      if (id !== activeAccountId) setSelectedMessage(null);
+      await selectAccount(id);
+    },
+    [activeAccountId, selectAccount]
+  );
 
   const selectFolder = useCallback((folderId: string) => {
+    setSearchTerm("");
+    setSelectedMessage(null);
     setSelectedFolderId(folderId);
   }, []);
 
   const selectAccountFolder = useCallback(
     (accountId: string, folderId: string) => {
-      if (accountId === activeAccountId) {
-        setSelectedFolderId(folderId);
-        return;
-      }
-      // Le compte cible doit charger ses dossiers : on applique le dossier
-      // une fois disponible (cf. effet de sélection de dossier).
-      pendingFolderRef.current = folderId;
-      accountsApi.selectAccount(accountId);
+      if (accountId === activeAccountId) return selectFolder(folderId);
+      setSearchTerm("");
+      pendingRef.current = { folderId };
+      switchAccount(accountId);
     },
-    [activeAccountId, accountsApi]
+    [activeAccountId, selectFolder, switchAccount]
+  );
+
+  const closeMessage = useCallback(() => setSelectedMessage(null), []);
+
+  // ---------- Actions sur les messages ----------
+
+  /** Répercute une modification partout où le message est affiché. */
+  const patchEverywhere = useCallback(
+    (ids: Set<string>, patch: MessagePatch) => {
+      patchMessages(ids, patch);
+      patchSearch(ids, patch);
+      setSelectedMessage((prev) =>
+        prev && ids.has(prev.id) ? (patch ? { ...prev, ...patch } : null) : prev
+      );
+    },
+    [patchMessages, patchSearch]
+  );
+
+  /**
+   * Applique l'action à l'écran tout de suite, puis sur le serveur. En cas
+   * d'échec, l'état réel est rechargé et l'erreur affichée.
+   */
+  const act = useCallback(
+    async (
+      list: MailMessage[],
+      action: MessageAction,
+      targetFolderId?: string
+    ): Promise<boolean> => {
+      if (!list.length) return false;
+      const accountId = list[0].accountId;
+      const ids = new Set(list.map((m) => m.id));
+      const selection = selectedMessage;
+
+      if (action === "read" || action === "unread") {
+        const read = action === "read";
+        list
+          .filter((m) => m.read !== read)
+          .forEach((m) => adjustUnread(m.accountId, m.primaryFolderId, read ? -1 : 1));
+        patchEverywhere(ids, { read });
+      } else if (action === "star" || action === "unstar") {
+        patchEverywhere(ids, { starred: action === "star" });
+      } else {
+        list
+          .filter((m) => !m.read)
+          .forEach((m) => {
+            adjustUnread(m.accountId, m.primaryFolderId, -1);
+            if (targetFolderId) adjustUnread(m.accountId, targetFolderId, 1);
+          });
+        patchEverywhere(ids, null);
+      }
+
+      try {
+        await runMessageAction(Array.from(ids), action, targetFolderId);
+        if (action === "move" || action === "delete") refreshSearch();
+        return true;
+      } catch (error) {
+        showError(error, "L'action a échoué");
+        refreshSearch();
+        reloadMessages();
+        reloadFolders(accountId);
+        if (selection && ids.has(selection.id)) setSelectedMessage(selection);
+        return false;
+      }
+    },
+    [
+      selectedMessage,
+      adjustUnread,
+      patchEverywhere,
+      refreshSearch,
+      reloadMessages,
+      reloadFolders,
+      showError,
+    ]
   );
 
   const openMessage = useCallback(
     (message: MailMessage) => {
       setSelectedMessage(message);
       if (!message.read) {
-        messagesApi.markRead(message.id, true);
+        setSelectedMessage({ ...message, read: true });
+        act([message], "read");
       }
     },
-    [messagesApi]
+    [act]
   );
-
-  const closeMessage = useCallback(() => setSelectedMessage(null), []);
 
   const markRead = useCallback(
-    async (message: MailMessage, read: boolean) => {
-      await messagesApi.markRead(message.id, read);
-      setSelectedMessage((prev) =>
-        prev && prev.id === message.id ? { ...prev, read } : prev
-      );
-      foldersApi.reload();
-      allFoldersApi.reload();
+    async (targets: Targets, read: boolean) => {
+      await act(toList(targets), read ? "read" : "unread");
     },
-    [messagesApi, foldersApi, allFoldersApi]
+    [act]
   );
 
-  const toggleStar = useCallback(
-    async (message: MailMessage) => {
-      await messagesApi.toggleStar(message.id, !message.starred);
-      setSelectedMessage((prev) =>
-        prev && prev.id === message.id
-          ? { ...prev, starred: !message.starred }
-          : prev
-      );
+  const setStarred = useCallback(
+    async (targets: Targets, starred: boolean) => {
+      await act(toList(targets), starred ? "star" : "unstar");
     },
-    [messagesApi]
+    [act]
   );
 
   const moveToFolder = useCallback(
-    async (message: MailMessage, folderId: string) => {
-      await messagesApi.moveMessage(message.id, folderId);
-      setSelectedMessage((prev) => (prev?.id === message.id ? null : prev));
-      foldersApi.reload();
-      allFoldersApi.reload();
-    },
-    [messagesApi, foldersApi, allFoldersApi]
-  );
-
-  const moveToType = useCallback(
-    async (
-      message: MailMessage,
-      type: "archive" | "trash" | "spam",
-      label: string
-    ) => {
-      const target = foldersApi.findByType(type);
-      if (!target) {
-        showToast(`Dossier ${label} introuvable`, "error");
+    async (targets: Targets, folderId: string) => {
+      const target = folderMap[folderId];
+      const list = toList(targets).filter((m) => m.primaryFolderId !== folderId);
+      if (!target || !list.length) return;
+      if (list.some((m) => m.accountId !== target.accountId)) {
+        showToast("Déplacement entre comptes non pris en charge", "error");
         return;
       }
-      await moveToFolder(message, target.id);
-      showToast(`Message déplacé vers ${label}`);
+      if (await act(list, "move", folderId)) {
+        showToast(`Déplacé vers ${target.name}`);
+      }
     },
-    [foldersApi, moveToFolder, showToast]
+    [act, folderMap, showToast]
+  );
+
+  /** Dossier système du compte AUQUEL appartiennent les messages. */
+  const moveToType = useCallback(
+    async (targets: Targets, type: FolderType) => {
+      const list = toList(targets);
+      const target = foldersByAccount[list[0]?.accountId]?.find(
+        (f) => f.folderType === type
+      );
+      if (target) await moveToFolder(list, target.id);
+    },
+    [foldersByAccount, moveToFolder]
   );
 
   const archiveMessage = useCallback(
-    (message: MailMessage) => moveToType(message, "archive", "Archive"),
-    [moveToType]
-  );
-  const trashMessage = useCallback(
-    (message: MailMessage) => moveToType(message, "trash", "Corbeille"),
+    (targets: Targets) => moveToType(targets, "archive"),
     [moveToType]
   );
   const spamMessage = useCallback(
-    (message: MailMessage) => moveToType(message, "spam", "Spam"),
+    (targets: Targets) => moveToType(targets, "spam"),
     [moveToType]
+  );
+
+  /** Corbeille, ou suppression définitive si le message y est déjà. */
+  const trashMessage = useCallback(
+    async (targets: Targets) => {
+      const list = toList(targets);
+      const permanent = list.every(
+        (m) => folderMap[m.primaryFolderId]?.folderType === "trash"
+      );
+      if (!permanent) return moveToType(list, "trash");
+      const label = list.length > 1 ? `ces ${list.length} messages` : "ce message";
+      if (!window.confirm(`Supprimer définitivement ${label} ?`)) return;
+      if (await act(list, "delete")) showToast("Supprimé définitivement");
+    },
+    [act, folderMap, moveToType, showToast]
   );
 
   const blockSender = useCallback(
     async (message: MailMessage) => {
-      const email = message.from?.email?.trim();
-      await moveToType(message, "spam", "Spam");
-      if (email) {
-        try {
-          await addBlockedSender(message.accountId, email);
-          await accountsApi.reload();
-          showToast(`Expéditeur bloqué : ${email}`);
-        } catch {
-          showToast("Le message a été déplacé en spam (blocage non enregistré)", "error");
-        }
-      }
-    },
-    [moveToType, accountsApi, showToast]
-  );
-
-  const countFolderMessages = useCallback(
-    async (folderId: string) => {
-      if (!activeAccountId) return 0;
+      const email = message.from.email.trim();
       try {
-        return await countMessagesInFolder(activeAccountId, folderId);
-      } catch {
-        return 0;
+        if (email) await addBlockedSender(message.accountId, email);
+        await spamMessage(message);
+        await reloadAccounts();
+        if (email) showToast(`Expéditeur bloqué : ${email}`);
+      } catch (error) {
+        showError(error, "Blocage non enregistré");
       }
     },
-    [activeAccountId]
+    [spamMessage, reloadAccounts, showToast, showError]
   );
 
-  const emptyTrash = useCallback(async () => {
-    const trash = foldersApi.findByType("trash");
-    if (!activeAccountId || !trash) {
-      showToast("Dossier Corbeille introuvable", "error");
-      return;
-    }
-    try {
-      const count = await emptyFolder(activeAccountId, trash.id);
-      setSelectedMessage((prev) =>
-        prev && prev.primaryFolderId === trash.id ? null : prev
-      );
-      await Promise.all([messagesApi.reload(), foldersApi.reload()]);
-      allFoldersApi.reload();
-      showToast(
-        count === 0 ? "Corbeille déjà vide" : `${count} message(s) supprimé(s)`
-      );
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Erreur lors du vidage de la corbeille",
-        "error"
-      );
-    }
-  }, [activeAccountId, foldersApi, messagesApi, allFoldersApi, showToast]);
+  const emptyTrash = useCallback(
+    async (accountId: string) => {
+      try {
+        const count = await emptyTrashService(accountId);
+        setSelectedMessage((prev) =>
+          prev && folderMap[prev.primaryFolderId]?.folderType === "trash" ? null : prev
+        );
+        showToast(count ? `${count} message(s) supprimé(s)` : "Corbeille vidée");
+      } catch (error) {
+        showError(error, "Erreur lors du vidage de la corbeille");
+      }
+      refreshSearch();
+      await Promise.all([reloadMessages(), reloadFolders(accountId)]);
+    },
+    [folderMap, refreshSearch, reloadMessages, reloadFolders, showToast, showError]
+  );
+
+  // ---------- Rédaction ----------
 
   const openCompose = useCallback(
     (prefill?: ComposePrefill) => {
@@ -326,253 +429,234 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
         showToast("Aucun compte email configuré", "error");
         return;
       }
-      composeApi.openCompose(activeAccountId, prefill);
+      startCompose(activeAccountId, prefill);
     },
-    [activeAccountId, composeApi, showToast]
+    [activeAccountId, startCompose, showToast]
   );
 
   const openDraft = useCallback(
-    (message: MailMessage) => {
-      const join = (arr?: { email: string }[]) =>
-        (arr ?? []).map((a) => a.email).filter(Boolean).join(", ");
-      composeApi.openCompose(message.accountId, {
-        accountId: message.accountId,
-        to: join(message.to),
-        cc: join(message.cc),
-        bcc: join(message.bcc),
-        subject: message.subject,
-        body: message.contentHtml ?? "",
-        draftMessageId: message.id,
-      });
-    },
-    [composeApi]
+    (message: MailMessage) => startCompose(message.accountId, buildFromDraft(message)),
+    [startCompose]
   );
 
-  const saveDraft = useCallback(
-    async (attachments?: MailMessage["attachments"]) => {
-      const draft = composeApi.draft;
-      if (!draft || !auth.currentUser) return;
-      const account = accountsApi.accounts.find((a) => a.id === draft.accountId);
-      const draftsFolder = allFoldersApi.foldersByAccount[draft.accountId]?.find(
-        (f) => f.folderType === "drafts"
-      );
-      if (!account || !draftsFolder) {
-        showToast("Dossier Brouillons introuvable", "error");
-        return;
-      }
-      try {
-        await saveDraftService({
-          id: draft.draftMessageId,
-          userId: auth.currentUser.uid,
-          accountId: draft.accountId,
-          draftsFolderId: draftsFolder.id,
-          from: { email: account.email, name: account.displayName },
-          to: draft.to,
-          cc: draft.cc,
-          bcc: draft.bcc,
-          subject: draft.subject,
-          contentHtml: draft.body,
-          attachments: attachments ?? [],
-        });
-        composeApi.closeCompose();
-        await Promise.all([messagesApi.reload(), foldersApi.reload()]);
-        allFoldersApi.reload();
-        showToast("Brouillon enregistré");
-      } catch (error) {
-        showToast(
-          error instanceof Error
-            ? error.message
-            : "Erreur lors de l'enregistrement du brouillon",
-          "error"
-        );
-      }
-    },
-    [composeApi, accountsApi, allFoldersApi, messagesApi, foldersApi, showToast]
-  );
+  const saveDraft = useCallback(async () => {
+    if (!composeDraft) return false;
+    const account = accounts.find((a) => a.id === composeDraft.accountId);
+    const target = foldersByAccount[composeDraft.accountId]?.find(
+      (f) => f.folderType === "drafts"
+    );
+    if (!account || !target) {
+      showToast("Dossier Brouillons introuvable", "error");
+      return false;
+    }
+    try {
+      await saveDraftService(composeDraft, target.id, {
+        email: account.email,
+        name: account.displayName,
+      });
+      closeCompose();
+      showToast("Brouillon enregistré");
+      reloadMessages();
+      return true;
+    } catch (error) {
+      showError(error, "Erreur lors de l'enregistrement du brouillon");
+      return false;
+    }
+  }, [
+    composeDraft,
+    accounts,
+    foldersByAccount,
+    closeCompose,
+    reloadMessages,
+    showToast,
+    showError,
+  ]);
 
   const discardDraft = useCallback(
     async (id: string) => {
       try {
-        await deleteMessagePermanently(id);
-        await Promise.all([messagesApi.reload(), foldersApi.reload()]);
-        allFoldersApi.reload();
+        await runMessageAction([id], "delete");
+        await reloadMessages();
       } catch (error) {
-        console.error("Erreur lors de la suppression du brouillon:", error);
+        showError(error, "Le brouillon n'a pas pu être supprimé");
       }
     },
-    [messagesApi, foldersApi, allFoldersApi]
+    [reloadMessages, showError]
   );
 
-  const syncActiveAccount = useCallback(
-    async (opts?: { silent?: boolean }) => {
-      const silent = opts?.silent ?? false;
-      if (!activeAccountId || !auth.currentUser) {
-        if (!silent) showToast("Aucun compte email à synchroniser", "error");
-        return;
-      }
+  // ---------- Synchronisation ----------
+
+  const syncingRef = useRef(false);
+  const activeAccountRef = useRef(activeAccountId);
+  useEffect(() => {
+    activeAccountRef.current = activeAccountId;
+  }, [activeAccountId]);
+  const { refreshQuota } = quotaApi;
+
+  const runSync = useCallback(
+    async (accountId: string, silent: boolean) => {
       if (syncingRef.current) return;
+      syncingRef.current = true;
       setSyncing(true);
       try {
-        const token = await auth.currentUser.getIdToken();
-        const res = await fetch("/api/mail/sync", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ accountId: activeAccountId }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Erreur de synchronisation");
+        let total = 0;
+        for (let pass = 0; pass < MAX_SYNC_PASSES; pass++) {
+          const result = await apiJson<{
+            synced: number;
+            removed: number;
+            pending: boolean;
+          }>("/api/mail/sync", { accountId });
+          total += result.synced;
+          await Promise.all([reloadMessages(), reloadFolders(accountId)]);
+          // Première importation : on enchaîne les passes tant que l'utilisateur
+          // reste sur ce compte ; la suite reprendra à la prochaine synchro.
+          if (!result.pending || activeAccountRef.current !== accountId) break;
         }
-        const data = await res.json();
-        await Promise.all([messagesApi.reload(), foldersApi.reload()]);
-        allFoldersApi.reload();
-        quotaApi.refreshQuota();
-        searchApi.refresh();
+        refreshSearch();
+        await reloadAccounts();
         if (!silent) {
-          showToast(`${data.synced ?? 0} nouveaux messages synchronisés`);
+          showToast(total ? `${total} nouveau(x) message(s)` : "Messagerie à jour");
         }
       } catch (error) {
-        if (!silent) {
-          showToast(
-            error instanceof Error ? error.message : "Erreur de synchronisation",
-            "error"
-          );
-        } else {
-          console.error("Auto-sync échouée:", error);
-        }
+        if (silent) console.error("Synchronisation automatique échouée:", error);
+        else showError(error, "Erreur de synchronisation");
       } finally {
+        syncingRef.current = false;
         setSyncing(false);
       }
     },
-    [activeAccountId, messagesApi, foldersApi, allFoldersApi, quotaApi, searchApi, showToast]
+    [reloadMessages, reloadFolders, reloadAccounts, refreshSearch, showToast, showError]
   );
 
-  // Synchronisation automatique périodique du compte actif (sans toast),
-  // avec verrou anti-concurrence et nettoyage de l'intervalle.
+  const syncActiveAccount = useCallback(async () => {
+    if (!activeAccountId) {
+      showToast("Aucun compte email à synchroniser", "error");
+      return;
+    }
+    await runSync(activeAccountId, false);
+    refreshQuota();
+  }, [activeAccountId, runSync, refreshQuota, showToast]);
+
+  // Synchronisation automatique : à l'ouverture d'un compte, puis toutes les
+  // cinq minutes. La référence évite de réarmer l'intervalle à chaque rendu.
+  const autoSyncRef = useRef<(force: boolean) => void>(() => undefined);
+  useEffect(() => {
+    autoSyncRef.current = (force) => {
+      if (!activeAccount || document.hidden) return;
+      const last = activeAccount.lastSyncAt?.getTime() ?? 0;
+      if (force || Date.now() - last > STALE_MS) runSync(activeAccount.id, true);
+    };
+  });
   useEffect(() => {
     if (!activeAccountId) return;
-    const id = setInterval(() => {
-      if (!syncingRef.current) {
-        syncActiveAccount({ silent: true });
-      }
-    }, AUTO_SYNC_MS);
-    return () => clearInterval(id);
-  }, [activeAccountId, syncActiveAccount]);
+    autoSyncRef.current(false);
+    const id = setInterval(() => autoSyncRef.current(true), AUTO_SYNC_MS);
+    const onVisible = () => autoSyncRef.current(false);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [activeAccountId]);
 
-  const value = useMemo<MailContextValue>(
-    () => ({
-      accounts: accountsApi.accounts,
-      activeAccount: accountsApi.activeAccount,
-      activeAccountId,
-      accountsLoading: accountsApi.loading,
-      selectAccount: accountsApi.selectAccount,
-      reloadAccounts: accountsApi.reload,
+  // ---------- Ouverture depuis un lien ----------
 
-      folders: foldersApi.folders,
-      folderTree: foldersApi.tree,
-      unreadCounts: foldersApi.unreadCounts,
-      totalUnread: foldersApi.totalUnread,
-      foldersLoading: foldersApi.loading,
-      reloadFolders: foldersApi.reload,
-      createFolder: foldersApi.createFolder,
-      renameFolder: foldersApi.renameFolder,
-      removeFolder: foldersApi.removeFolder,
-      moveFolder: foldersApi.moveFolder,
+  const initialRef = useRef(initialMessageId ?? null);
+  useEffect(() => {
+    const id = initialRef.current;
+    if (!id || !activeAccountId || !folders.length) return;
+    initialRef.current = null;
+    getMessage(id)
+      .then((message) => {
+        if (!message) return showToast("Message introuvable", "error");
+        if (message.accountId === activeAccountId) {
+          setSelectedFolderId(message.primaryFolderId);
+        } else {
+          pendingRef.current = {
+            folderId: message.primaryFolderId,
+            message: { ...message, read: true },
+          };
+          selectAccount(message.accountId);
+        }
+        openMessage(message);
+      })
+      .catch(() => showToast("Message introuvable", "error"));
+  }, [activeAccountId, folders, openMessage, selectAccount, showToast]);
 
-      selectedFolderId,
-      selectFolder,
-      selectAccountFolder,
+  const value: MailContextValue = {
+    accounts,
+    activeAccount,
+    activeAccountId,
+    accountsLoading,
+    selectAccount: switchAccount,
+    reloadAccounts,
 
-      treeByAccount: allFoldersApi.treeByAccount,
-      unreadByAccount: allFoldersApi.unreadByAccount,
-      totalUnreadByAccount: allFoldersApi.totalUnreadByAccount,
-      folderMap: allFoldersApi.folderMap,
+    folders,
+    folderTree,
+    unreadCounts,
+    totalUnread:
+      (activeAccountId && foldersApi.totalUnreadByAccount[activeAccountId]) || 0,
+    foldersLoading: foldersApi.loading,
+    createFolder: foldersApi.createFolder,
+    renameFolder: foldersApi.renameFolder,
+    removeFolder: foldersApi.removeFolder,
 
-      messages: messagesApi.messages,
-      messagesLoading: messagesApi.loading,
-      searchTerm: messagesApi.searchTerm,
-      setSearchTerm: messagesApi.setSearchTerm,
-      reloadMessages: messagesApi.reload,
+    selectedFolderId,
+    selectFolder,
+    selectAccountFolder,
 
-      searchActive: searchApi.active,
-      searchResults: searchApi.results,
-      searchLoading: searchApi.loading,
+    treeByAccount: foldersApi.treeByAccount,
+    unreadByAccount: foldersApi.unreadByAccount,
+    totalUnreadByAccount: foldersApi.totalUnreadByAccount,
+    folderMap,
 
-      selectedMessage,
-      openMessage,
-      closeMessage,
-      markRead,
-      toggleStar,
-      moveToFolder,
-      archiveMessage,
-      trashMessage,
-      spamMessage,
-      blockSender,
-      emptyTrash,
-      countFolderMessages,
+    messages: messagesApi.messages,
+    messagesLoading: messagesApi.loading,
+    hasMoreMessages: messagesApi.hasMore,
+    loadMoreMessages: messagesApi.loadMore,
+    searchTerm,
+    setSearchTerm,
+    reloadMessages,
 
-      isComposeOpen: composeApi.isComposeOpen,
-      composeDraft: composeApi.draft,
-      openCompose,
-      openDraft,
-      closeCompose: composeApi.closeCompose,
-      updateDraft: composeApi.updateDraft,
-      saveDraft,
-      discardDraft,
+    searchActive: searchApi.active,
+    searchResults: searchApi.results,
+    searchLoading: searchApi.loading,
 
-      syncing,
-      syncActiveAccount,
+    selectedMessage,
+    openMessage,
+    closeMessage,
+    markRead,
+    setStarred,
+    moveToFolder,
+    archiveMessage,
+    trashMessage,
+    spamMessage,
+    blockSender,
+    emptyTrash,
+    countFolderMessages: countMessages,
 
-      quota: quotaApi.quota,
-      quotaLoading: quotaApi.quotaLoading,
-      quotaChecked: quotaApi.quotaChecked,
-      refreshQuota: quotaApi.refreshQuota,
+    composeDraft,
+    openCompose,
+    openDraft,
+    closeCompose,
+    updateDraft,
+    saveDraft,
+    discardDraft,
 
-      viewMode,
-      setViewMode,
+    syncing,
+    syncActiveAccount,
 
-      toast,
-      showToast,
-    }),
-    [
-      accountsApi,
-      activeAccountId,
-      foldersApi,
-      allFoldersApi,
-      selectedFolderId,
-      selectFolder,
-      selectAccountFolder,
-      messagesApi,
-      searchApi,
-      selectedMessage,
-      openMessage,
-      closeMessage,
-      markRead,
-      toggleStar,
-      moveToFolder,
-      archiveMessage,
-      trashMessage,
-      spamMessage,
-      blockSender,
-      emptyTrash,
-      countFolderMessages,
-      composeApi,
-      openCompose,
-      openDraft,
-      saveDraft,
-      discardDraft,
-      syncing,
-      syncActiveAccount,
-      quotaApi,
-      viewMode,
-      setViewMode,
-      toast,
-      showToast,
-    ]
-  );
+    quota: quotaApi.quota,
+    quotaLoading: quotaApi.quotaLoading,
+    quotaChecked: quotaApi.quotaChecked,
+    refreshQuota,
+
+    viewMode,
+    setViewMode,
+
+    toast,
+    showToast,
+  };
 
   return <MailContext.Provider value={value}>{children}</MailContext.Provider>;
 }

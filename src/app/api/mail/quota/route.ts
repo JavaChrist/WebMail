@@ -1,79 +1,38 @@
 import { NextResponse } from "next/server";
-import { adminDb } from "@/config/firebase-admin";
 import { Timestamp } from "firebase-admin/firestore";
-import { getAccountQuota } from "@/lib/mail/quotaService";
-import { verifyRequest, AuthError } from "@/lib/mail/apiAuth";
+import { adminDb } from "@/config/firebase-admin";
+import { loadOwnedAccount, withImap } from "@/lib/mail/accountAccess";
+import { errorResponse, readJson, verifyRequest } from "@/lib/mail/apiAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Payload « quota indisponible » (toujours renvoyé en 200 pour ne pas casser l'UI). */
-const UNAVAILABLE = {
-  available: false,
-  supported: false,
-  usedMb: null as number | null,
-  quotaMb: null as number | null,
-};
+const toMb = (bytes: number) => Math.round((bytes / 1024 / 1024) * 10) / 10;
 
 export async function POST(request: Request) {
   try {
     const { uid } = await verifyRequest(request);
-    const { accountId } = await request.json();
+    const { accountId } = await readJson(request);
+    const account = await loadOwnedAccount(accountId, uid);
 
-    if (!accountId) {
-      return NextResponse.json({ error: "accountId est requis" }, { status: 400 });
+    // Information secondaire : un serveur sans QUOTA ou injoignable n'est pas une erreur.
+    const quota = await withImap(account, (c) => c.getQuota("INBOX")).catch(
+      () => false as const
+    );
+    const storage = quota ? quota.storage : undefined;
+    if (!storage?.limit) {
+      return NextResponse.json({ supported: false, usedMb: null, quotaMb: null });
     }
-
-    // Le quota dépend d'IMAP (souvent en échec en serverless : timeout/réseau).
-    // Tout échec → 200 « indisponible » plutôt que 500.
-    try {
-      const accountSnap = await adminDb
-        .collection("mailAccounts")
-        .doc(accountId)
-        .get();
-      if (!accountSnap.exists || accountSnap.data()?.userId !== uid) {
-        return NextResponse.json(UNAVAILABLE);
-      }
-
-      const account = accountSnap.data() as Record<string, unknown>;
-      if (!account.email || !account.password) {
-        return NextResponse.json(UNAVAILABLE);
-      }
-
-      const result = await getAccountQuota({
-        email: account.email as string,
-        password: account.password as string,
-        imapServer: (account.imapServer as string) ?? "",
-        imapPort: (account.imapPort as number) ?? 993,
-        imapSecure:
-          account.imapSecure !== undefined ? Boolean(account.imapSecure) : true,
-      });
-
-      // Mise à jour best-effort (ne bloque pas la réponse en cas d'échec).
-      await adminDb
-        .collection("mailAccounts")
-        .doc(accountId)
-        .update({
-          quotaUsedMb: result.usedMb,
-          quotaTotalMb: result.quotaMb,
-          quotaCheckedAt: Timestamp.now(),
-        })
-        .catch(() => undefined);
-
-      return NextResponse.json({ ...result, available: result.supported });
-    } catch (inner) {
-      console.warn(
-        "Quota indisponible:",
-        inner instanceof Error ? inner.message : "inconnue"
-      );
-      return NextResponse.json(UNAVAILABLE);
-    }
+    const usedMb = toMb(storage.usage ?? 0);
+    const quotaMb = toMb(storage.limit);
+    await adminDb.collection("mailAccounts").doc(account.id).update({
+      quotaUsedMb: usedMb,
+      quotaTotalMb: quotaMb,
+      quotaCheckedAt: Timestamp.now(),
+    });
+    return NextResponse.json({ supported: true, usedMb, quotaMb });
   } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    // Robustesse maximale : jamais de 500 pour le quota.
-    return NextResponse.json(UNAVAILABLE);
+    return errorResponse(error, "Erreur de quota");
   }
 }

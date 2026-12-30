@@ -60,7 +60,7 @@ const locales = { fr };
 const localizer = dateFnsLocalizer({
   format,
   parse,
-  startOfWeek: () => startOfWeek(new Date(), { weekStartsOn: 0 }),
+  startOfWeek: (date: Date) => startOfWeek(date, { weekStartsOn: 1 }),
   getDay,
   locales,
 });
@@ -107,7 +107,7 @@ const formats = {
     })}`,
   dayHeaderFormat: (date: Date) => format(date, "cccc dd MMMM", { locale: fr }),
   dayFormat: (date: Date) => format(date, "cccc dd", { locale: fr }),
-  weekdayFormat: (date: Date) => format(date, "EEE dd", { locale: fr }),
+  weekdayFormat: (date: Date) => format(date, "EEE", { locale: fr }),
   monthHeaderFormat: (date: Date) => format(date, "MMMM yyyy", { locale: fr }),
   // Formats pour l'agenda
   agendaDateFormat: (date: Date) =>
@@ -137,7 +137,7 @@ const formats = {
 
 // Composant personnalisé pour les événements
 const CustomEventComponent = ({ event }: EventProps<CalendarEvent>) => {
-  const Icon = categories[event.category].icon;
+  const Icon = (categories[event.category] ?? categories.other).icon;
   return (
     <div className="flex items-center gap-1 h-full w-full pl-1 event-content">
       <Icon size={14} className="flex-shrink-0" />
@@ -153,7 +153,7 @@ const CustomEventComponent = ({ event }: EventProps<CalendarEvent>) => {
 
 // Composant personnalisé pour l'affichage des événements en vue agenda
 const AgendaEventComponent = ({ event }: { event: CalendarEvent }) => {
-  const Icon = categories[event.category].icon;
+  const Icon = (categories[event.category] ?? categories.other).icon;
   return (
     <div
       className="flex items-center gap-2 py-1 px-2 rounded event-item"
@@ -201,59 +201,26 @@ export default function MyCalendar() {
     const loadEvents = async () => {
       // Attendre que l'utilisateur soit authentifié
       if (!auth.currentUser) {
-        console.log("En attente de l'authentification...");
         return;
       }
 
       try {
-        console.log("Chargement des événements pour l'utilisateur:", auth.currentUser.uid);
         const eventsRef = collection(db, "events");
         const q = query(eventsRef, where("userId", "==", auth.currentUser.uid));
         const querySnapshot = await getDocs(q);
 
-        // Si aucun événement n'existe, créons un événement de test
-        if (querySnapshot.empty) {
-          console.log("Aucun événement trouvé, création d'un événement de test...");
-          const testEvent = {
-            title: "Réunion d'équipe",
-            start: Timestamp.fromDate(new Date()),
-            end: Timestamp.fromDate(new Date(Date.now() + 3600000)), // +1 heure
-            priority: "medium",
-            category: "meeting",
-            userId: auth.currentUser.uid,
-            description:
-              "Première réunion d'équipe - Discussion des objectifs et planification des projets à venir.",
-          };
-
-          try {
-            const docRef = await addDoc(collection(db, "events"), testEvent);
-            console.log("Événement de test créé avec succès:", docRef.id);
-
-            // Ajouter l'événement de test à l'état local
-            const newTestEvent = {
-              id: docRef.id,
-              ...testEvent,
-              start: testEvent.start.toDate(),
-              end: testEvent.end.toDate(),
-            } as CalendarEvent;
-            setEvents([newTestEvent]);
-          } catch (error) {
-            console.error("Erreur lors de la création de l'événement de test:", error);
-          }
-        } else {
-          const loadedEvents = querySnapshot.docs.map((doc) => {
-            const data = doc.data();
+        setEvents(
+          querySnapshot.docs.map((d) => {
+            const data = d.data();
             return {
-              id: doc.id,
               ...data,
+              // En dernier : d'anciens événements contiennent un champ `id` vide.
+              id: d.id,
               start: data.start.toDate(),
               end: data.end.toDate(),
             } as CalendarEvent;
-          });
-
-          console.log("Événements chargés:", loadedEvents.length);
-          setEvents(loadedEvents);
-        }
+          })
+        );
       } catch (error) {
         console.error("Erreur lors du chargement des événements:", error);
       }
@@ -263,11 +230,9 @@ export default function MyCalendar() {
     const unsubscribe = auth.onAuthStateChanged((user) => {
       setAuthLoading(false);
       if (user) {
-        console.log("Utilisateur authentifié:", user.uid);
         setIsAuthenticated(true);
         loadEvents();
       } else {
-        console.log("Utilisateur non authentifié");
         setIsAuthenticated(false);
         setEvents([]);
       }
@@ -305,47 +270,20 @@ export default function MyCalendar() {
     }
 
     try {
-      console.log("Sauvegarde de l'événement:", eventData.title);
+      const { id, ...fields } = eventData;
       const eventToSave = {
-        ...eventData,
+        ...fields,
         userId: auth.currentUser.uid,
-        start: Timestamp.fromDate(new Date(eventData.start)),
-        end: Timestamp.fromDate(new Date(eventData.end)),
+        start: Timestamp.fromDate(eventData.start),
+        end: Timestamp.fromDate(eventData.end),
         description: eventData.description || "",
       };
-
-      if (eventData.id) {
-        // Modification d'un événement existant
-        console.log("Modification de l'événement existant:", eventData.id);
-        const eventRef = doc(db, "events", eventData.id);
-        await updateDoc(eventRef, eventToSave);
-
-        setEvents(
-          events.map((event) =>
-            event.id === eventData.id
-              ? {
-                ...eventToSave,
-                id: eventData.id,
-                start: eventToSave.start.toDate(),
-                end: eventToSave.end.toDate(),
-              }
-              : event
-          )
-        );
-        console.log("Événement modifié avec succès");
+      if (id) {
+        await updateDoc(doc(db, "events", id), eventToSave);
+        setEvents((prev) => prev.map((e) => (e.id === id ? eventData : e)));
       } else {
-        // Ajout d'un nouvel événement
-        console.log("Création d'un nouvel événement");
-        const docRef = await addDoc(collection(db, "events"), eventToSave);
-        const newEvent = {
-          ...eventToSave,
-          id: docRef.id,
-          start: eventToSave.start.toDate(),
-          end: eventToSave.end.toDate(),
-        };
-
-        setEvents((prevEvents) => [...prevEvents, newEvent]);
-        console.log("Nouvel événement créé avec succès:", docRef.id);
+        const ref = await addDoc(collection(db, "events"), eventToSave);
+        setEvents((prev) => [...prev, { ...eventData, id: ref.id }]);
       }
       setIsModalOpen(false);
     } catch (error) {
@@ -362,10 +300,8 @@ export default function MyCalendar() {
     }
 
     try {
-      console.log("Suppression de l'événement:", eventToDelete.title);
       await deleteDoc(doc(db, "events", eventToDelete.id));
-      setEvents(events.filter((event) => event.id !== eventToDelete.id));
-      console.log("Événement supprimé avec succès");
+      setEvents((prev) => prev.filter((event) => event.id !== eventToDelete.id));
       setIsModalOpen(false);
     } catch (error) {
       console.error("Erreur lors de la suppression de l'événement:", error);
@@ -456,7 +392,6 @@ export default function MyCalendar() {
       />
       {isModalOpen && (
         <EventModal
-          isOpen={isModalOpen}
           onClose={() => {
             setIsModalOpen(false);
             setSelectedEvent(undefined);

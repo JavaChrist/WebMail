@@ -92,9 +92,10 @@ function createFirebaseAdminApp() {
 
     // Configuration par défaut (ne fonctionnera qu'en développement avec Firebase Auth)
     console.log("🔄 Configuration par défaut (authentification requise)");
+    const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
     const app = initializeApp({
-      projectId: "webmail-b926e",
-      storageBucket: "webmail-b926e.appspot.com",
+      projectId,
+      storageBucket: `${projectId}.appspot.com`,
     });
 
     console.log("⚠️ Firebase Admin initialisé sans credentials - fonctionnalités limitées");

@@ -9,11 +9,14 @@ import {
   doc,
   addDoc,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { auth, db } from "@/config/firebase";
 import { Search, Download, LayoutGrid, List, Upload } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { useRouter } from "next/navigation";
+import { saveBlob } from "@/lib/download";
+import { contactsToVcf, parseVcf } from "@/lib/vcard";
 
 // Import des composants et types
 import ContactList from "@/components/contacts/ContactList";
@@ -130,27 +133,22 @@ export default function ContactsPage() {
     .sort(sortContacts);
 
   const handleSaveContact = async (contact: Contact) => {
-    console.log("handleSaveContact appelé avec:", contact);
 
     if (!auth.currentUser) {
-      console.log("Utilisateur non connecté");
       showToast("Vous devez être connecté pour créer un contact", "error");
       return;
     }
 
     try {
-      console.log("Tentative de sauvegarde du contact:", contact);
 
       // Validation du champ nom uniquement
       if (!contact.nom) {
-        console.log("Le nom est manquant");
         showToast("Le nom est obligatoire", "error");
         return;
       }
 
       if (contact.id) {
         // Mise à jour d'un contact existant
-        console.log("Mise à jour du contact existant:", contact.id);
         await updateDoc(doc(db, "contacts", contact.id), {
           ...contact,
           userId: auth.currentUser.uid,
@@ -162,23 +160,15 @@ export default function ContactsPage() {
         showToast("Contact mis à jour avec succès", "success");
       } else {
         // Création d'un nouveau contact
-        console.log("Création d'un nouveau contact");
         const contactData = {
           ...contact,
           userId: auth.currentUser.uid,
           createdAt: new Date(),
           updatedAt: new Date(),
         };
-        try {
-          const docRef = await addDoc(collection(db, "contacts"), contactData);
-          console.log("Contact créé avec l'ID:", docRef.id);
-          const newContact = { ...contactData, id: docRef.id };
-          setContacts((prev) => [...prev, newContact]);
-          showToast("Contact créé avec succès", "success");
-        } catch (error) {
-          console.error("Erreur lors de la création du contact:", error);
-          throw error;
-        }
+        const docRef = await addDoc(collection(db, "contacts"), contactData);
+        setContacts((prev) => [...prev, { ...contactData, id: docRef.id }]);
+        showToast("Contact créé avec succès", "success");
       }
       setIsModalOpen(false);
       setSelectedContact(undefined);
@@ -210,72 +200,53 @@ export default function ContactsPage() {
     }
   };
 
-  // Fonction pour exporter les contacts au format vCard
   const exportContacts = () => {
-    const vCards = filteredContacts
-      .map((contact) => {
-        const address = [contact.adresse, contact.codePostal, contact.ville]
-          .filter(Boolean)
-          .join(", ");
-
-        return `BEGIN:VCARD
-VERSION:3.0
-N:${contact.nom};${contact.prenom};;;
-FN:${contact.prenom} ${contact.nom}
-EMAIL:${contact.email}
-TEL:${contact.telephone}
-${contact.entreprise ? `ORG:${contact.entreprise}\n` : ""}${
-          address ? `ADR:;;${address};;;;\n` : ""
-        }${contact.notes ? `NOTE:${contact.notes}\n` : ""}END:VCARD
-`;
-      })
-      .join("\n");
-
-    const blob = new Blob([vCards], { type: "text/vcard" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "contacts.vcf";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast("Contacts exportés avec succès !");
+    if (filteredContacts.length === 0) {
+      showToast("Aucun contact à exporter", "error");
+      return;
+    }
+    const blob = new Blob([contactsToVcf(filteredContacts)], { type: "text/vcard" });
+    saveBlob(blob, "contacts.vcf");
+    showToast(`${filteredContacts.length} contact(s) exporté(s)`);
   };
 
   const importContacts = async (file: File) => {
+    const user = auth.currentUser;
+    if (!user) return;
     try {
-      const text = await file.text();
-      const vCards = text.split("BEGIN:VCARD").filter(Boolean);
-
-      for (const vCard of vCards) {
-        const lines = vCard.split("\n");
-        const contact: Partial<Contact> = {};
-
-        lines.forEach((line) => {
-          if (line.startsWith("N:")) {
-            const [nom, prenom] = line.slice(2).split(";");
-            contact.nom = nom;
-            contact.prenom = prenom;
-          } else if (line.startsWith("EMAIL:")) {
-            contact.email = line.slice(6);
-          } else if (line.startsWith("TEL:")) {
-            contact.telephone = line.slice(4);
-          } else if (line.startsWith("ORG:")) {
-            contact.entreprise = line.slice(4);
-          } else if (line.startsWith("ADR:")) {
-            const address = line.slice(4).split(";").filter(Boolean);
-            contact.adresse = address[2];
-            contact.codePostal = address[5];
-            contact.ville = address[6];
-          }
-        });
-
-        if (contact.nom && auth.currentUser) {
-          await handleSaveContact(contact as Contact);
-        }
+      const parsed = parseVcf(await file.text());
+      if (!parsed.length) {
+        showToast("Aucun contact lisible dans ce fichier", "error");
+        return;
       }
-      showToast("Contacts importés avec succès");
+      // Réimporter le même fichier ne doit pas créer de doublons.
+      const keyOf = (c: Contact) =>
+        [c.nom, c.prenom, c.email].join("|").trim().toLowerCase();
+      const known = new Set(contacts.map(keyOf));
+      const added = parsed.filter((c) => {
+        const key = keyOf(c);
+        if (known.has(key)) return false;
+        known.add(key);
+        return true;
+      });
+      const now = new Date();
+      for (let i = 0; i < added.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const contact of added.slice(i, i + 400)) {
+          batch.set(doc(collection(db, "contacts")), {
+            ...contact,
+            userId: user.uid,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        await batch.commit();
+      }
+      await loadContacts();
+      const skipped = parsed.length - added.length;
+      showToast(
+        `${added.length} contact(s) importé(s)${skipped ? `, ${skipped} déjà présent(s)` : ""}`
+      );
     } catch (error) {
       console.error("Erreur lors de l'import:", error);
       showToast("Erreur lors de l'import des contacts", "error");

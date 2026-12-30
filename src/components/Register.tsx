@@ -1,4 +1,5 @@
 "use client";
+import type { FirebaseError } from "firebase/app";
 import { useState, useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -50,10 +51,10 @@ export default function Register() {
     try {
       await createUserWithEmailAndPassword(auth, email, password);
       router.push("/app");
-    } catch (err: any) {
+    } catch (err) {
       let errorMessage = "Une erreur est survenue lors de l'inscription";
 
-      switch (err.code) {
+      switch ((err as FirebaseError).code) {
         case "auth/email-already-in-use":
           errorMessage = "Cette adresse email est déjà utilisée";
           break;
@@ -84,11 +85,11 @@ export default function Register() {
     try {
       await signInWithPopup(auth, provider);
       router.push("/app");
-    } catch (error: any) {
+    } catch (error) {
       let errorMessage =
         "Une erreur est survenue lors de l'inscription avec Google";
 
-      switch (error.code) {
+      switch ((error as FirebaseError).code) {
         case "auth/popup-closed-by-user":
           errorMessage = "La fenêtre d'inscription Google a été fermée";
           break;
@@ -173,7 +174,7 @@ export default function Register() {
           type="submit"
           className="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition"
         >
-          S'inscrire
+          S&apos;inscrire
         </button>
       </form>
 
@@ -181,7 +182,7 @@ export default function Register() {
         onClick={handleGoogleRegister}
         className="mt-4 bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition w-full"
       >
-        S'inscrire avec Google
+        S&apos;inscrire avec Google
       </button>
 
       {error && <p className="text-red-500 mt-4 text-center">{error}</p>}

@@ -1,24 +1,41 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MailMessage } from "@/types/mail";
-import { searchMessagesByUser } from "@/lib/mail/messageService";
+import { listRecentMessages } from "@/lib/mail/messageService";
+import { applyPatch, type MessagePatch } from "./useMailMessages";
 
 const DEBOUNCE_MS = 300;
 const MIN_CHARS = 2;
 const MAX_RESULTS = 100;
-const FETCH_CAP = 500;
+/** Messages récents parcourus par la recherche. */
+export const SEARCH_DEPTH = 500;
+
+/** Minuscules sans accents : « facture reçue » se trouve en tapant « recue ». */
+function normalize(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function haystack(m: MailMessage): string {
+  return normalize(
+    [
+      m.subject,
+      m.from.email,
+      m.from.name ?? "",
+      ...m.to.map((x) => `${x.email} ${x.name ?? ""}`),
+      m.contentText || m.snippet || "",
+    ].join(" ")
+  );
+}
 
 /**
- * Recherche globale multi-comptes. Quand la saisie (débouncée) atteint
- * MIN_CHARS, on rapatrie une fois un lot borné des messages de l'utilisateur
- * (tous comptes), mis en cache, puis on filtre `contains` côté client.
+ * Recherche dans tous les comptes. Les derniers messages sont chargés une fois,
+ * puis filtrés côté client (Firestore n'a pas de recherche plein texte).
  */
-export function useMailSearch(term: string, userId: string | null) {
+export function useMailSearch(term: string) {
   const [debounced, setDebounced] = useState(term);
   const [dataset, setDataset] = useState<MailMessage[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const loadedForUser = useRef<string | null>(null);
 
   useEffect(() => {
     const id = setTimeout(() => setDebounced(term), DEBOUNCE_MS);
@@ -27,55 +44,40 @@ export function useMailSearch(term: string, userId: string | null) {
 
   const active = debounced.trim().length >= MIN_CHARS;
 
-  // Invalide le cache si l'utilisateur change.
   useEffect(() => {
-    if (loadedForUser.current !== userId) {
-      setDataset(null);
-      loadedForUser.current = null;
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    if (!active || !userId) return;
-    if (dataset !== null) return;
+    if (!active || dataset !== null) return;
     let cancelled = false;
     setLoading(true);
-    searchMessagesByUser(userId, FETCH_CAP)
+    listRecentMessages(SEARCH_DEPTH)
       .then((list) => {
-        if (!cancelled) {
-          setDataset(list);
-          loadedForUser.current = userId;
-        }
+        if (!cancelled) setDataset(list);
       })
-      .catch((e) => console.error("Erreur de recherche:", e))
+      .catch((error) => console.error("Erreur de recherche:", error))
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [active, userId, dataset]);
+  }, [active, dataset]);
 
   const refresh = useCallback(() => setDataset(null), []);
+  const patch = useCallback((ids: Set<string>, value: MessagePatch) => {
+    setDataset((prev) => prev && applyPatch(prev, ids, value));
+  }, []);
 
+  const index = useMemo(
+    () => (dataset ?? []).map((message) => ({ message, text: haystack(message) })),
+    [dataset]
+  );
   const results = useMemo(() => {
-    if (!active || !dataset) return [];
-    const t = debounced.trim().toLowerCase();
-    return dataset
-      .filter((m) => {
-        const haystack = [
-          m.subject,
-          m.from.email,
-          m.from.name ?? "",
-          m.snippet ?? "",
-          ...m.to.map((x) => `${x.email} ${x.name ?? ""}`),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(t);
-      })
-      .slice(0, MAX_RESULTS);
-  }, [active, dataset, debounced]);
+    if (!active) return [];
+    const words = normalize(debounced).split(/\s+/).filter(Boolean);
+    return index
+      .filter(({ text }) => words.every((w) => text.includes(w)))
+      .slice(0, MAX_RESULTS)
+      .map(({ message }) => message);
+  }, [active, index, debounced]);
 
-  return { active, results, loading, refresh };
+  return { active, results, loading, refresh, patch };
 }

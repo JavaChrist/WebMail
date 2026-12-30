@@ -19,6 +19,8 @@ export interface MailAttachment {
   url?: string;
   /** Index de la pièce jointe dans le message (identifiant stable pour la récupération IMAP). */
   index?: number;
+  /** Image intégrée au corps du message (et non jointe par l'expéditeur). */
+  inline?: boolean;
 }
 
 export interface SignatureSocial {
@@ -48,7 +50,6 @@ export interface MailAccount {
   signature?: string;
   /** Données structurées de la signature (pour ré-édition via le constructeur). */
   signatureData?: SignatureData | null;
-  password: string;
   imapServer: string;
   imapPort: number;
   imapSecure: boolean;
@@ -93,6 +94,8 @@ export interface MailMessage {
   messageId: string;
   imapUid?: number;
   from: MailAddress;
+  /** Adresse de réponse demandée par l'expéditeur, si différente. */
+  replyTo?: MailAddress[];
   to: MailAddress[];
   cc?: MailAddress[];
   bcc?: MailAddress[];
@@ -108,6 +111,9 @@ export interface MailMessage {
   flags?: string[];
   /** Message en cours de rédaction stocké dans le dossier Brouillons. */
   isDraft?: boolean;
+  /** Brouillon : message auquel il répond / dont il transfère les pièces jointes. */
+  replyToMessageId?: string;
+  forwardMessageId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -116,18 +122,6 @@ export interface MailFolderNode extends MailFolder {
   children: MailFolderNode[];
   depth: number;
 }
-
-export type CreateMailAccountInput = Omit<
-  MailAccount,
-  "id" | "createdAt" | "updatedAt" | "sortOrder" | "isActive" | "lastSyncAt"
-> & {
-  sortOrder?: number;
-  isActive?: boolean;
-};
-
-export type UpdateMailAccountInput = Partial<
-  Omit<MailAccount, "id" | "userId" | "createdAt" | "updatedAt">
->;
 
 export interface CreateMailFolderInput {
   userId: string;
@@ -150,20 +144,18 @@ export interface UpdateMailFolderInput {
 export interface ComposeDraft {
   accountId: string;
   to: string;
-  cc?: string;
-  bcc?: string;
+  cc: string;
+  bcc: string;
   subject: string;
+  /** Corps HTML. */
   body: string;
-  /** Id du document brouillon en cours d'édition (pour mise à jour/suppression). */
+  /** Brouillon en cours d'édition (mis à jour, puis supprimé à l'envoi). */
   draftMessageId?: string;
+  /** Message auquel on répond (en-têtes de conversation). */
+  replyToMessageId?: string;
+  /** Message dont les pièces jointes sont reprises à l'envoi. */
+  forwardMessageId?: string;
+  forwardAttachments?: MailAttachment[];
 }
 
-export interface SendMailPayload {
-  userId: string;
-  accountId: string;
-  to: string;
-  cc?: string;
-  bcc?: string;
-  subject: string;
-  content: string;
-}
+export type ComposePrefill = Partial<ComposeDraft>;

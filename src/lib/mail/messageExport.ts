@@ -1,88 +1,47 @@
-import type { MailMessage, MailAddress } from "@/types/mail";
+import type { MailMessage } from "@/types/mail";
+import { saveBlob } from "@/lib/download";
+import { apiFetch } from "./apiClient";
+import { addressLabel } from "./compose";
+import { buildMailDocument } from "./mailHtml";
+import { escapeHtml, plainTextToHtml } from "./text";
 
-function addr(a: MailAddress): string {
-  return a.name ? `${a.name} <${a.email}>` : a.email;
-}
-function addrs(list?: MailAddress[]): string {
-  return (list ?? []).map(addr).join(", ");
-}
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-/** Corps HTML du message (ou texte enveloppé) pour l'export/impression. */
-function bodyHtml(m: MailMessage): string {
-  if (m.contentHtml) return m.contentHtml;
-  if (m.contentText) return `<pre>${escapeHtml(m.contentText)}</pre>`;
-  return "<p>(message vide)</p>";
+/** Source brute du message, relue sur le serveur de messagerie. */
+export async function fetchSource(message: MailMessage): Promise<Blob> {
+  const res = await apiFetch(
+    `/api/mail/messages/source?messageId=${encodeURIComponent(message.id)}`
+  );
+  return res.blob();
 }
 
-/**
- * Construit un fichier .eml (RFC822 minimal) à partir des champs stockés.
- * TODO : pour un RAW exact, récupérer le message complet via IMAP (comme les PJ).
- */
-export function buildEml(m: MailMessage): string {
-  const headers = [
-    `From: ${addr(m.from)}`,
-    `To: ${addrs(m.to)}`,
-    m.cc && m.cc.length ? `Cc: ${addrs(m.cc)}` : null,
-    `Subject: ${m.subject || "(sans objet)"}`,
-    `Date: ${m.timestamp.toUTCString()}`,
-    "MIME-Version: 1.0",
-    'Content-Type: text/html; charset=utf-8',
-  ]
-    .filter(Boolean)
-    .join("\r\n");
-  return `${headers}\r\n\r\n${bodyHtml(m)}`;
+/** Télécharge le message d'origine (.eml), pièces jointes comprises. */
+export async function downloadEml(message: MailMessage): Promise<void> {
+  const name =
+    message.subject
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_")
+      .trim()
+      .slice(0, 60) || "message";
+  saveBlob(await fetchSource(message), `${name}.eml`);
 }
 
-export function downloadEml(m: MailMessage): void {
-  const blob = new Blob([buildEml(m)], { type: "message/rfc822" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${(m.subject || "message")
-    .replace(/[^\w.\- ]+/g, "_")
-    .trim()
-    .slice(0, 60) || "message"}.eml`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-/** Ouvre une fenêtre d'impression avec en-têtes + corps HTML du message. */
-export function printMessage(m: MailMessage): void {
+/** Ouvre une fenêtre d'impression : en-têtes puis corps nettoyé. */
+export function printMessage(message: MailMessage): void {
   const w = window.open("", "_blank", "width=820,height=640");
   if (!w) return;
-  const meta = `
-    <div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111;border-bottom:1px solid #ddd;padding-bottom:10px;margin-bottom:14px;">
-      <div style="font-size:18px;font-weight:bold;margin-bottom:8px;">${escapeHtml(
-        m.subject || "(sans objet)"
-      )}</div>
-      <div><strong>De :</strong> ${escapeHtml(addr(m.from))}</div>
-      <div><strong>À :</strong> ${escapeHtml(addrs(m.to)) || "—"}</div>
-      ${
-        m.cc && m.cc.length
-          ? `<div><strong>Cc :</strong> ${escapeHtml(addrs(m.cc))}</div>`
-          : ""
-      }
-      <div><strong>Date :</strong> ${escapeHtml(m.timestamp.toLocaleString("fr-FR"))}</div>
-    </div>`;
-  w.document.write(
-    `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${escapeHtml(
-      m.subject || "Message"
-    )}</title></head><body style="margin:24px;">${meta}<div>${bodyHtml(
-      m
-    )}</div></body></html>`
-  );
+  const row = (label: string, value: string) =>
+    value ? `<div><strong>${label} :</strong> ${escapeHtml(value)}</div>` : "";
+  const list = (l?: MailMessage["to"]) => (l ?? []).map(addressLabel).join(", ");
+  const header = `<div style="font:13px Arial,sans-serif;color:#111;border-bottom:1px solid #ddd;padding-bottom:10px;margin-bottom:14px"><div style="font-size:18px;font-weight:bold;margin-bottom:8px">${escapeHtml(
+    message.subject || "(sans objet)"
+  )}</div>${row("De", addressLabel(message.from))}${row("À", list(message.to))}${row(
+    "Cc",
+    list(message.cc)
+  )}${row("Date", message.timestamp.toLocaleString("fr-FR"))}</div>`;
+  const body =
+    message.contentHtml || plainTextToHtml(message.contentText || "(message vide)");
+  w.document.write(buildMailDocument(body, { remoteImages: false, header }));
+  w.document.title = message.subject || "Message";
   w.document.close();
   w.focus();
-  // Laisse le DOM/les images se charger avant l'impression.
-  setTimeout(() => {
-    w.print();
-  }, 300);
+  // Laisse le temps de mettre en page avant l'impression.
+  setTimeout(() => w.print(), 300);
 }

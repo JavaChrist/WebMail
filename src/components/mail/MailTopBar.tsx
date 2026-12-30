@@ -9,10 +9,8 @@ import {
   Calendar,
   Users,
   Search,
-  ChevronDown,
-  Bell,
+  X,
   RefreshCw,
-  HelpCircle,
   Settings,
   LogOut,
 } from "lucide-react";
@@ -119,22 +117,22 @@ export default function MailTopBar({ onToggleSidebar }: MailTopBarProps) {
                 : "bg-gray-100 placeholder-gray-400"
             }`}
           />
-          <ChevronDown
-            size={16}
-            className="absolute right-3 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none"
-          />
+          {searchTerm && (
+            <button
+              type="button"
+              title="Effacer la recherche"
+              aria-label="Effacer la recherche"
+              onClick={() => setSearchTerm("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 opacity-50 hover:opacity-100"
+            >
+              <X size={16} />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Droite : actions globales (réduites sur mobile ; le reste est dans le menu) */}
       <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          title="Notifications"
-          className={`hidden sm:inline-flex ${iconBtn}`}
-        >
-          <Bell size={20} />
-        </button>
         <button
           type="button"
           onClick={syncActiveAccount}
@@ -143,9 +141,6 @@ export default function MailTopBar({ onToggleSidebar }: MailTopBarProps) {
           className={`${iconBtn} ${syncing ? "opacity-50" : ""}`}
         >
           <RefreshCw size={20} className={syncing ? "animate-spin" : ""} />
-        </button>
-        <button type="button" title="Aide" className={`hidden md:inline-flex ${iconBtn}`}>
-          <HelpCircle size={20} />
         </button>
         <Link
           href="/email/accounts"

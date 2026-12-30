@@ -6,11 +6,9 @@ import {
   getDoc,
   addDoc,
   updateDoc,
-  deleteDoc,
   doc,
   writeBatch,
   Timestamp,
-  orderBy,
 } from "firebase/firestore";
 import { db } from "@/config/firebase";
 import type {
@@ -20,17 +18,11 @@ import type {
   CreateMailFolderInput,
   UpdateMailFolderInput,
 } from "@/types/mail";
+import { apiFetch, currentUid } from "./apiClient";
+import { toDate } from "./firestoreMap";
 import { FOLDER_LABELS, FOLDER_ORDER, SYSTEM_FOLDER_TYPES } from "./constants";
 
 const COLLECTION = "mailFolders";
-
-function toDate(value: unknown): Date {
-  if (value instanceof Timestamp) return value.toDate();
-  if (value instanceof Date) return value;
-  if (typeof value === "string" || typeof value === "number")
-    return new Date(value);
-  return new Date();
-}
 
 function mapFolder(id: string, data: Record<string, unknown>): MailFolder {
   return {
@@ -54,17 +46,12 @@ export async function getFoldersByAccount(
 ): Promise<MailFolder[]> {
   const q = query(
     collection(db, COLLECTION),
+    where("userId", "==", currentUid()),
     where("accountId", "==", accountId)
   );
   const snap = await getDocs(q);
   const folders = snap.docs.map((d) => mapFolder(d.id, d.data()));
   return folders.sort((a, b) => a.sortOrder - b.sortOrder);
-}
-
-export async function getFoldersByUser(userId: string): Promise<MailFolder[]> {
-  const q = query(collection(db, COLLECTION), where("userId", "==", userId));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => mapFolder(d.id, d.data()));
 }
 
 export async function getFolder(folderId: string): Promise<MailFolder | null> {
@@ -145,36 +132,10 @@ export async function updateFolder(
   });
 }
 
+/** Supprime un dossier vide, dans l'application et sur le serveur mail. */
 export async function deleteFolder(folderId: string): Promise<void> {
-  const folder = await getFolder(folderId);
-  if (!folder) return;
-  if (folder.systemFolder) {
-    throw new Error("Un dossier système ne peut pas être supprimé");
-  }
-  const children = await getDocs(
-    query(collection(db, COLLECTION), where("parentFolderId", "==", folderId))
-  );
-  const batch = writeBatch(db);
-  children.forEach((c) => batch.update(c.ref, { parentFolderId: null }));
-  batch.delete(doc(db, COLLECTION, folderId));
-  await batch.commit();
-}
-
-export async function moveFolder(
-  folderId: string,
-  newParentId: string | null
-): Promise<void> {
-  const folder = await getFolder(folderId);
-  if (!folder) throw new Error("Dossier introuvable");
-  if (folder.systemFolder) {
-    throw new Error("Un dossier système ne peut pas être déplacé");
-  }
-  if (newParentId === folderId) {
-    throw new Error("Un dossier ne peut pas être son propre parent");
-  }
-  await updateDoc(doc(db, COLLECTION, folderId), {
-    parentFolderId: newParentId,
-    updatedAt: Timestamp.now(),
+  await apiFetch(`/api/mail/folders?folderId=${encodeURIComponent(folderId)}`, {
+    method: "DELETE",
   });
 }
 
@@ -201,11 +162,4 @@ export function buildFolderTree(folders: MailFolder[]): MailFolderNode[] {
   assignDepth(roots, 0);
 
   return roots;
-}
-
-export function findSystemFolder(
-  folders: MailFolder[],
-  type: FolderType
-): MailFolder | undefined {
-  return folders.find((f) => f.folderType === type);
 }
