@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { X, FolderPlus, Pencil, Trash2, AlertTriangle } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { MailFolder, MailFolderNode } from "@/types/mail";
 
 export type FolderModalMode = "create" | "rename" | "delete";
@@ -32,6 +33,7 @@ export default function MailFolderModal({
   onDelete,
 }: MailFolderModalProps) {
   const { isDarkMode } = useTheme();
+  useUnsavedWork(isOpen);
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);

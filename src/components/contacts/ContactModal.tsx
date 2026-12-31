@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { X } from "lucide-react";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 
 // Types et constantes
 export const contactCategories = {
@@ -76,6 +77,8 @@ export default function ContactModal({
   }, [selectedContact]);
 
   // Effet séparé pour réinitialiser le formulaire quand la modal se ferme
+  useUnsavedWork(isOpen);
+
   useEffect(() => {
     if (!isOpen) {
       setContact({

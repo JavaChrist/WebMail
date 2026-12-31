@@ -14,6 +14,7 @@ import {
   X,
   Calendar,
 } from "lucide-react";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 
 interface CalendarEvent {
   id: string;
@@ -54,6 +55,7 @@ export default function EventModal({
   selectedEvent,
   selectedSlot,
 }: EventModalProps) {
+  useUnsavedWork(true);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");

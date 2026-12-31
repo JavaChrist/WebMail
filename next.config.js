@@ -2,6 +2,10 @@
 const nextConfig = {
     reactStrictMode: true,
     poweredByHeader: false,
+    // Identifie le déploiement : sert à proposer la mise à jour (UpdateModal).
+    env: {
+        NEXT_PUBLIC_APP_VERSION: process.env.VERCEL_GIT_COMMIT_SHA || 'dev',
+    },
     images: {
         remotePatterns: [
             {
