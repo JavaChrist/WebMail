@@ -17,6 +17,9 @@ import {
 import { ConnectionLostError, withImap, type OwnedAccount } from "./accountAccess";
 import { mergeSettings, DEFAULT_SETTINGS, type Settings } from "@/lib/settings";
 import { ensureMailbox, loadServerFolders, type ServerFolder } from "./imapFolders";
+import { awayState, deservesReply, type Away } from "./away";
+import { sendAwayReplies, type AwayTarget } from "./awayReplies";
+import { isRealMessageId } from "./messageLocator";
 import type { Arrival } from "./notification";
 import { notifyArrivals } from "./push";
 import { listsSender, runRules } from "./rules";
@@ -296,7 +299,13 @@ class AccountSync {
     private readonly account: OwnedAccount,
     private readonly deadline: number,
     private readonly prefs: Settings["mail"]
-  ) {}
+  ) {
+    const away = prefs.aways.find((a) => a.accountId === account.id);
+    this.away = awayState(away, Date.now()) === "active" ? away : undefined;
+  }
+
+  private readonly away: Away | undefined;
+  private readonly awayTargets: AwayTarget[] = [];
 
   private folders: ServerFolder[] | null = null;
   /** Un message a rejoint un dossier déjà relevé : une autre passe le trouvera. */
@@ -311,7 +320,10 @@ class AccountSync {
       return await this.syncFolders();
     } finally {
       // Même après une coupure : la reprise ne reverra pas ces messages.
-      await notifyArrivals(this.account, this.arrivals);
+      await Promise.all([
+        notifyArrivals(this.account, this.arrivals),
+        this.away && sendAwayReplies(this.account, this.away, this.awayTargets),
+      ]);
     }
   }
 
@@ -580,6 +592,7 @@ class AccountSync {
     const missing = new Map<number, (typeof headers)[number]>();
     const blocked: number[] = [];
     const announce: Arrival[] = [];
+    const replies: AwayTarget[] = [];
 
     for (const m of headers) {
       let known = existing.get(idOf(m));
@@ -665,6 +678,10 @@ class AccountSync {
           starred: head.flags?.has("\\Flagged") ?? false,
         });
       }
+      // Avant le tri : un message rangé par une règle mérite aussi une réponse.
+      if (mode === "new" && record.folderType === "inbox") {
+        replies.push(...this.awaitingReply(arrived));
+      }
       const kept = mode === "new" ? await this.sortArrivals(record, arrived) : arrived;
       for (const { uid, messageId, parsed, date, received, read, starred } of kept) {
         const ref = adminDb.collection(MESSAGES).doc();
@@ -713,7 +730,28 @@ class AccountSync {
     }
     await writer.flush();
     this.arrivals.push(...announce);
+    this.awayTargets.push(...replies);
     if (blocked.length) await this.moveToSpam(blocked);
+  }
+
+  /** Messages à qui annoncer l'absence ; ceux que les règles jettent n'en font pas partie. */
+  private awaitingReply(arrived: Arrived[]): AwayTarget[] {
+    const { away, account } = this;
+    if (!away) return [];
+    return arrived
+      .filter(({ parsed, received }) => deservesReply(away, account.email, { ...parsed, received }))
+      .filter(
+        ({ parsed }) =>
+          runRules(this.prefs.rules, account.id, { ...parsed, text: parsed.contentText })
+            .target !== "trash"
+      )
+      .map(({ parsed, messageId }) => ({
+        email: parsed.from.email,
+        name: parsed.from.name,
+        subject: parsed.subject || "(sans objet)",
+        messageId: isRealMessageId(messageId) ? messageId : "",
+        references: parsed.references,
+      }));
   }
 
   private async serverFolders(): Promise<ServerFolder[]> {

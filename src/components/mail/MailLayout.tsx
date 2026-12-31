@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PenLine } from "lucide-react";
 import { useMail, type MailViewMode } from "@/context/MailContext";
+import AwayBanner from "./AwayBanner";
 import MailTopBar from "./MailTopBar";
 import MailSidebar from "./MailSidebar";
 import MailMessageList from "./MailMessageList";
@@ -77,6 +78,7 @@ export default function MailLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <MailTopBar onToggleSidebar={toggleSidebar} />
+        <AwayBanner />
         <div
           className={`flex min-h-0 flex-1 ${viewMode === "bottom" ? "flex-col" : ""}`}
         >

@@ -9,6 +9,7 @@ import {
   verifyRequest,
 } from "@/lib/mail/apiAuth";
 import { DEFAULT_ACCOUNT_COLOR } from "@/lib/mail/constants";
+import { AWAY_REPLIES } from "@/lib/mail/awayReplies";
 import { encryptPassword } from "@/lib/mail/crypto";
 import { resolveMailHost } from "@/lib/mail/netGuard";
 import { SYNC_STATE } from "@/lib/mail/syncLock";
@@ -113,6 +114,7 @@ export async function DELETE(request: Request) {
     }
     const messages = await deleteByAccount("mailMessages", id);
     const folders = await deleteByAccount("mailFolders", id);
+    await deleteByAccount(AWAY_REPLIES, id);
     await adminDb.collection(SYNC_STATE).doc(id).delete();
     await ref.delete();
     return NextResponse.json({ messages, folders });

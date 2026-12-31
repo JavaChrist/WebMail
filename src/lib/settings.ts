@@ -1,4 +1,5 @@
 /** Réglages de l'application : valeurs permises, valeurs par défaut, contrôle. */
+import { readAways } from "./mail/away";
 import { readRules } from "./mail/rules";
 import { SPEECH_LANGUAGES, type SpeechLang } from "./mail/speech";
 import { isValidEmail } from "./mail/text";
@@ -91,6 +92,7 @@ const RULES = {
     fontColor: hexColor,
     sendDelay: oneOf([0, 5, 10] as const),
     rules: readRules,
+    aways: readAways,
     safeSenders: texts(500),
     alwaysBcc: optionalEmail,
     deleteForever: flag,
@@ -160,6 +162,7 @@ export const DEFAULT_SETTINGS: Settings = {
     fontColor: "",
     sendDelay: 0,
     rules: [],
+    aways: [],
     safeSenders: [],
     alwaysBcc: "",
     deleteForever: false,

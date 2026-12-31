@@ -1,5 +1,6 @@
 import { simpleParser, type AddressObject } from "mailparser";
 import type { MailAddress, MailAttachment } from "@/types/mail";
+import { isAutomatic } from "./away";
 import { makeSnippet } from "./text";
 
 /**
@@ -53,6 +54,8 @@ export interface ParsedMessage {
   date?: Date;
   hasAttachments: boolean;
   attachments: MailAttachment[];
+  /** Envoyé par une machine : pas de réponse d'absence. */
+  automatic: boolean;
 }
 
 /**
@@ -67,8 +70,14 @@ export async function parseMessage(source: Buffer): Promise<ParsedMessage> {
       ? p.references
       : [p.references]
     : [];
+  // `headerLines` garde le texte brut, quel que soit l'en-tête.
+  const header = (name: string) => {
+    const line = p.headerLines.find((h) => h.key === name)?.line ?? "";
+    return line.slice(line.indexOf(":") + 1).trim();
+  };
   return {
     messageId: p.messageId,
+    automatic: isAutomatic(header),
     references: references.slice(-20),
     from: addressToList(p.from)[0] ?? { email: "" },
     replyTo: addressToList(p.replyTo),
