@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/config/firebase";
 import type { ComposeDraft, MailAddress, MailMessage } from "@/types/mail";
+import { getAccountsByUser } from "./accountService";
 import { apiJson, currentUid } from "./apiClient";
 import { toDate } from "./firestoreMap";
 import type { MessageAction } from "./messageActions";
@@ -110,15 +111,39 @@ export function listMessagesByFolder(
 }
 
 /**
+ * Messages de tous les comptes existants. Un compte supprimé autrefois a pu
+ * laisser des messages : ils ne peuvent plus être ouverts, on les écarte.
+ */
+async function queryAllAccounts(
+  constraints: QueryConstraint[],
+  max: number
+): Promise<MailMessage[]> {
+  const accounts = await getAccountsByUser(currentUid());
+  const known = new Set(accounts.map((a) => a.id));
+  const run = async (size: number) => {
+    const list = await queryRecent(constraints, size);
+    return {
+      kept: list.filter((m) => known.has(m.accountId)).slice(0, max),
+      complete: list.length < size,
+    };
+  };
+  const first = await run(max);
+  if (first.kept.length === max || first.complete || max >= FALLBACK_LIMIT) {
+    return first.kept;
+  }
+  return (await run(FALLBACK_LIMIT)).kept;
+}
+
+/**
  * Derniers messages de l'utilisateur (tous comptes) pour la recherche :
  * Firestore n'a pas de recherche plein texte, le filtre est fait côté client.
  */
 export function listRecentMessages(max: number): Promise<MailMessage[]> {
-  return queryRecent([], max);
+  return queryAllAccounts([], max);
 }
 
 export function listUnreadMessages(max: number): Promise<MailMessage[]> {
-  return queryRecent([where("read", "==", false)], max);
+  return queryAllAccounts([where("read", "==", false)], max);
 }
 
 export async function getMessage(id: string): Promise<MailMessage | null> {

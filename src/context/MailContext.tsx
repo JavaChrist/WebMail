@@ -569,6 +569,9 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
     getMessage(id)
       .then((message) => {
         if (!message) return showToast("Message introuvable", "error");
+        if (!accountIds.includes(message.accountId)) {
+          return showToast("Le compte de ce message a été supprimé", "error");
+        }
         if (message.accountId === activeAccountId) {
           setSelectedFolderId(message.primaryFolderId);
         } else {
@@ -581,7 +584,7 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
         openMessage(message);
       })
       .catch(() => showToast("Message introuvable", "error"));
-  }, [activeAccountId, folders, openMessage, selectAccount, showToast]);
+  }, [accountIds, activeAccountId, folders, openMessage, selectAccount, showToast]);
 
   const value: MailContextValue = {
     accounts,
