@@ -102,7 +102,7 @@ export default function MailMessageView() {
   );
 
   const reply = (mode: ReplyMode) =>
-    openCompose(buildReply(message, mode, accounts.map((a) => a.email)));
+    openCompose(buildReply(message, mode, accounts));
 
   const handleAttachment = async (
     att: MailAttachment,

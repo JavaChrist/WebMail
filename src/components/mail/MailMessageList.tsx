@@ -127,7 +127,7 @@ export default function MailMessageList() {
     setStarred(list, !list.every((m) => m.starred));
 
   const reply = (mode: ReplyMode) => {
-    if (single) openCompose(buildReply(single, mode, accounts.map((a) => a.email)));
+    if (single) openCompose(buildReply(single, mode, accounts));
   };
 
   const handleDragStart = (e: React.DragEvent, message: MailMessage) => {
