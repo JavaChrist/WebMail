@@ -40,6 +40,7 @@ export function useMailMessages(
       if (request !== requestRef.current) return;
       setMessages(list);
       setHasMore(list.length === size);
+      return list;
     } catch (error) {
       console.error("Erreur lors du chargement des messages:", error);
     }
@@ -59,6 +60,7 @@ export function useMailMessages(
     };
   }, [load]);
 
+  /** Renvoie la liste agrandie (rien en cas d'échec). */
   const loadMore = useCallback(() => {
     sizeRef.current += PAGE_SIZE;
     return load();

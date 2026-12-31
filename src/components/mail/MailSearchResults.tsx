@@ -67,6 +67,7 @@ export default function MailSearchResults() {
               return (
                 <li
                   key={message.id}
+                  data-message={message.id}
                   onClick={() =>
                     message.isDraft ? openDraft(message) : openMessage(message)
                   }

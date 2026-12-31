@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Paperclip,
   RefreshCw,
@@ -28,6 +28,7 @@ import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
 import type { ReplyMode } from "@/lib/mail/compose";
+import { LIST_FILTERS } from "@/lib/mail/listFilter";
 import { downloadEml, printMessage } from "@/lib/mail/messageExport";
 
 function formatDate(date: Date): string {
@@ -37,20 +38,14 @@ function formatDate(date: Date): string {
   return format(date, "d MMM", { locale: fr });
 }
 
-const FILTERS = [
-  { id: "all", label: "Tous", test: () => true },
-  { id: "unread", label: "Non lus", test: (m: MailMessage) => !m.read },
-  { id: "starred", label: "Favoris", test: (m: MailMessage) => m.starred },
-  { id: "files", label: "Pièces jointes", test: (m: MailMessage) => m.hasAttachments },
-] as const;
-type FilterId = (typeof FILTERS)[number]["id"];
-
 const MULTI_HINT = "Sélectionnez un message";
 const SINGLE_HINT = "Sélectionnez un seul message";
 
 export default function MailMessageList() {
   const {
-    messages,
+    listedMessages: visible,
+    listFilter: filter,
+    setListFilter: setFilter,
     messagesLoading,
     hasMoreMessages,
     loadMoreMessages,
@@ -71,7 +66,6 @@ export default function MailMessageList() {
     blockSender,
   } = useMail();
 
-  const [filter, setFilter] = useState<FilterId>("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [loadingMore, setLoadingMore] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -83,16 +77,9 @@ export default function MailMessageList() {
 
   // Une sélection ne doit pas survivre au changement de dossier ou de filtre.
   useEffect(() => setChecked(new Set()), [selectedFolderId, filter]);
-  useEffect(() => setFilter("all"), [selectedFolderId]);
 
   const currentFolder = folders.find((f) => f.id === selectedFolderId);
   const unread = (selectedFolderId && unreadCounts[selectedFolderId]) || 0;
-
-  const visible = useMemo(() => {
-    const { test } = FILTERS.find((f) => f.id === filter)!;
-    // Le message ouvert reste en place même s'il vient de quitter le filtre.
-    return messages.filter((m) => test(m) || m.id === selectedMessage?.id);
-  }, [messages, filter, selectedMessage?.id]);
 
   const toggleCheck = (id: string) =>
     setChecked((prev) => {
@@ -192,7 +179,7 @@ export default function MailMessageList() {
           />
         ) : (
           <div role="group" aria-label="Filtrer" className="flex flex-wrap gap-1.5">
-            {FILTERS.map(({ id, label }) => (
+            {LIST_FILTERS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
@@ -232,6 +219,7 @@ export default function MailMessageList() {
               return (
                 <li
                   key={message.id}
+                  data-message={message.id}
                   draggable
                   onDragStart={(e) =>
                     e.dataTransfer.setData("text/messageId", message.id)
