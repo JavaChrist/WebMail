@@ -142,8 +142,9 @@ export function applyTranslation(passage: Passage, translated: string): boolean 
   };
   const anchor = doc.createTextNode(passage.before);
   parent.insertBefore(anchor, passage.nodes[0]);
-  const content = fragment(tree);
+  // Retirer d'abord l'ancien texte : images et retours à la ligne sont réutilisés.
   passage.nodes.forEach((node) => node.parentNode?.removeChild(node));
+  const content = fragment(tree);
   content.appendChild(doc.createTextNode(passage.after));
   parent.insertBefore(content, anchor.nextSibling);
   return true;
