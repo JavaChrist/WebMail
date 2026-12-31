@@ -14,7 +14,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
       <ServiceWorkerRegister />
-      <UpdateModal />
+      {/* Pas pendant une connexion ou une inscription : la saisie serait perdue. */}
+      {!isAuthPage && <UpdateModal />}
       {isAuthPage ? (
         // Pages d'authentification : aucune barre (rendu nu).
         children

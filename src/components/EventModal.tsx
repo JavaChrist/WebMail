@@ -29,7 +29,7 @@ interface CalendarEvent {
 interface EventModalProps {
   onClose: () => void;
   onSave: (event: CalendarEvent) => Promise<void> | void;
-  onDelete: (event: CalendarEvent) => void;
+  onDelete: (event: CalendarEvent) => Promise<void> | void;
   selectedEvent?: CalendarEvent;
   selectedSlot?: { start: Date; end: Date };
 }
@@ -115,10 +115,11 @@ export default function EventModal({
     onSave(eventData);
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (selectedEvent) {
-      onDelete(selectedEvent);
       setShowDeleteConfirm(false);
+      // Rester ouvert jusqu'au bout retient la mise à jour, qui couperait la requête.
+      await onDelete(selectedEvent);
       onClose();
     }
   };

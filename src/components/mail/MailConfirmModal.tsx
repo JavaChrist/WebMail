@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { X, AlertTriangle } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 
 interface MailConfirmModalProps {
   isOpen: boolean;
@@ -35,6 +36,7 @@ export default function MailConfirmModal({
   onCancel,
 }: MailConfirmModalProps) {
   const { isDarkMode } = useTheme();
+  useUnsavedWork(isOpen);
   const [typed, setTyped] = useState("");
 
   useEffect(() => {
