@@ -13,8 +13,11 @@ export type AiAction = "translate" | "correct" | "rephrase";
 
 /** Envois courts : la réponse arrive au fur et à mesure. */
 const BATCH_CHARS = 3000;
+/** Un très long texte part en envois plus gros, pour en limiter le nombre. */
+const MAX_BATCHES = 40;
 const BATCH_ITEMS = 40;
-const PARALLEL = 4;
+/** Peu d'envois à la fois pour suivre l'avancée, sauf si le texte est long. */
+const parallel = (batches: number) => (batches > 12 ? 4 : 2);
 /** Borne le coût d'un clic (un très long message en compte 20 000 environ). */
 export const MAX_CHARS = 60000;
 
@@ -27,16 +30,31 @@ export async function askAi(
   texts: string[],
   lang: string,
   answers: Map<string, string>,
-  { active = () => true, onProgress }: { active?: () => boolean; onProgress?: () => void } = {}
+  {
+    active = () => true,
+    onStart,
+    onProgress,
+    batchChars = BATCH_CHARS,
+    batchItems = BATCH_ITEMS,
+  }: {
+    active?: () => boolean;
+    onStart?: (batch: string[]) => void;
+    onProgress?: () => void;
+    batchChars?: number;
+    batchItems?: number;
+  } = {}
 ): Promise<string | null> {
   let failure: string | null = null;
+  const waiting = [...new Set(texts)].filter((t) => !answers.has(t));
+  const total = waiting.reduce((sum, t) => sum + t.length, 0);
   const queue = toBatches(
-    [...new Set(texts)].filter((t) => !answers.has(t)),
-    BATCH_CHARS,
-    BATCH_ITEMS
+    waiting,
+    Math.max(batchChars, total / MAX_BATCHES),
+    Math.max(batchItems, Math.min(BATCH_ITEMS, waiting.length / MAX_BATCHES))
   );
   const worker = async () => {
     for (let batch = queue.shift(); batch && active(); batch = queue.shift()) {
+      onStart?.(batch);
       try {
         const { results } = await apiJson<{ results: (string | null)[] }>("/api/mail/ai", {
           action,
@@ -54,7 +72,7 @@ export async function askAi(
       }
     }
   };
-  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  await Promise.all(Array.from({ length: parallel(queue.length) }, worker));
   return failure;
 }
 

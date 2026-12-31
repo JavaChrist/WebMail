@@ -6,24 +6,14 @@ import { addBlockedSender, removeBlockedSender } from "@/lib/mail/accountService
 import { useSettings } from "@/context/SettingsContext";
 import { isSenderEntry } from "@/lib/mail/rules";
 import type { MailAccount } from "@/types/mail";
+import SenderList, { INVALID_SENDER } from "./SenderList";
 import type { SectionProps } from "./sections";
 import { Card, FIELD, Group, LINK_BUTTON, Note, PRIMARY_BUTTON, Row, Rows } from "./ui";
-
-const INVALID = "Indiquez une adresse, ou un domaine comme @exemple.fr";
 
 /** Expéditeurs sûrs : communs à toutes les boîtes. */
 function SafeList({ showToast }: Pick<SectionProps, "showToast">) {
   const { settings, update } = useSettings();
   const { safeSenders } = settings.mail;
-  const [value, setValue] = useState("");
-
-  const add = (e: React.FormEvent) => {
-    e.preventDefault();
-    const entry = value.trim().toLowerCase();
-    if (!isSenderEntry(entry)) return showToast(INVALID, "error");
-    update("mail", { safeSenders: [...safeSenders, entry] });
-    setValue("");
-  };
 
   return (
     <Card
@@ -31,39 +21,14 @@ function SafeList({ showToast }: Pick<SectionProps, "showToast">) {
       description="Leurs nouveaux messages arrivés dans le spam reviennent en réception"
       open
     >
-      <form onSubmit={add} className="flex flex-wrap gap-2">
-        <input
-          type="text"
-          inputMode="email"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="adresse@exemple.fr ou @exemple.fr"
-          aria-label="Expéditeur sûr à ajouter"
-          className={`${FIELD} min-w-0 max-w-[420px] flex-[1_1_220px]`}
-        />
-        <button type="submit" disabled={!value.trim()} className={PRIMARY_BUTTON}>
-          Ajouter
-        </button>
-      </form>
-      {safeSenders.length > 0 ? (
-        <Rows>
-          {safeSenders.map((sender) => (
-            <Row key={sender} icon={<ShieldCheck size={18} />} title={sender}>
-              <button
-                type="button"
-                className={LINK_BUTTON}
-                onClick={() =>
-                  update("mail", { safeSenders: safeSenders.filter((x) => x !== sender) })
-                }
-              >
-                Retirer
-              </button>
-            </Row>
-          ))}
-        </Rows>
-      ) : (
-        <p className="text-[13px] text-muted">Aucun expéditeur sûr.</p>
-      )}
+      <SenderList
+        senders={safeSenders}
+        onChange={(list) => update("mail", { safeSenders: list })}
+        icon={ShieldCheck}
+        label="Expéditeur sûr à ajouter"
+        empty="Aucun expéditeur sûr."
+        showToast={showToast}
+      />
       <p className="text-[13px] text-muted">
         Cette liste vaut pour toutes vos boîtes et l&apos;emporte sur les expéditeurs bloqués.
       </p>
@@ -98,7 +63,7 @@ function BlockedList({
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     const value = email.trim();
-    if (!isSenderEntry(value)) return showToast(INVALID, "error");
+    if (!isSenderEntry(value)) return showToast(INVALID_SENDER, "error");
     if (await run(() => addBlockedSender(account.id, value), "Expéditeur bloqué")) {
       setEmail("");
     }

@@ -17,12 +17,14 @@ import type {
   MailFolder,
   MailFolderNode,
   MailMessage,
+  MailSummary,
 } from "@/types/mail";
 import { useMailAccounts } from "@/hooks/mail/useMailAccounts";
 import { useMailFolders } from "@/hooks/mail/useMailFolders";
 import { useMailMessages, type MessagePatch } from "@/hooks/mail/useMailMessages";
 import { useMailCompose } from "@/hooks/mail/useMailCompose";
 import { useMailQuota, type MailQuota } from "@/hooks/mail/useMailQuota";
+import { useSummaries } from "@/hooks/mail/useSummaries";
 import { useSettings } from "@/context/SettingsContext";
 import { useMailSearch } from "@/hooks/mail/useMailSearch";
 import { apiJson } from "@/lib/mail/apiClient";
@@ -119,6 +121,10 @@ interface MailContextValue {
   notSpam: (message: MailMessage) => Promise<void>;
   blockSender: (message: MailMessage) => Promise<void>;
   emptyTrash: (accountId: string) => Promise<void>;
+  /** Demande le résumé d'un message à l'assistant IA. */
+  summarize: (message: MailMessage) => Promise<void>;
+  /** Message en cours de résumé. */
+  summarizing: string | null;
   countFolderMessages: (folderId: string) => Promise<number>;
 
   composeDraft: ComposeDraft | null;
@@ -153,6 +159,7 @@ interface MailContextValue {
 const MailContext = createContext<MailContextValue | undefined>(undefined);
 
 const NO_FOLDERS: MailFolder[] = [];
+const NO_MESSAGES: MailMessage[] = [];
 const NO_TREE: MailFolderNode[] = [];
 const NO_COUNTS: Record<string, number> = {};
 
@@ -312,6 +319,19 @@ export function MailProvider({
     },
     [patchMessages, patchSearch]
   );
+
+  const setSummary = useCallback(
+    (id: string, summary: MailSummary) => patchEverywhere(new Set([id]), { summary }),
+    [patchEverywhere]
+  );
+  const inInbox =
+    !!selectedFolderId && folderMap[selectedFolderId]?.folderType === "inbox";
+  const { summarize, summarizing } = useSummaries({
+    settings: settings.ai,
+    inbox: inInbox ? messagesApi.messages : NO_MESSAGES,
+    onSummary: setSummary,
+    onError: showError,
+  });
 
   const listedMessages = useMemo(
     () => filterMessages(messagesApi.messages, listFilter, keptIds),
@@ -853,6 +873,8 @@ export function MailProvider({
     notSpam,
     blockSender,
     emptyTrash,
+    summarize,
+    summarizing,
     countFolderMessages: countMessages,
 
     composeDraft,

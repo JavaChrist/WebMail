@@ -5,10 +5,14 @@ import { askAi, MAX_CHARS } from "@/lib/mail/aiClient";
 import {
   applyTranslation,
   collectPassages,
+  highlightPassages,
   splitPassage,
   type Passage,
 } from "@/lib/mail/translationDom";
 import { escapeText, parseMarked } from "@/lib/mail/translationMarkup";
+
+/** Quelques lignes par envoi : on voit la traduction avancer. */
+const BATCH = { batchChars: 400, batchItems: 4 };
 
 /**
  * Traduit le message ouvert à l'endroit même où il s'affiche. Rien n'est
@@ -28,6 +32,8 @@ export function useMessageTranslation({
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [active, setActive] = useState(false);
   const [loading, setLoading] = useState(false);
+  /** Part du message déjà traduite, en pour cent. */
+  const [progress, setProgress] = useState(0);
   const [translatedSubject, setTranslatedSubject] = useState<string | null>(null);
   /** Traductions déjà reçues pour ce message, par texte d'origine. */
   const known = useRef(new Map<string, string>());
@@ -39,6 +45,8 @@ export function useMessageTranslation({
   const reset = useCallback(() => {
     attempt.current++;
     wanted.current = false;
+    const doc = frame.current?.contentDocument;
+    if (doc) highlightPassages(doc, []);
     setActive(false);
     setLoading(false);
     setTranslatedSubject(null);
@@ -78,13 +86,23 @@ export function useMessageTranslation({
       reset();
       return notify("Aucun texte à traduire", "error");
     }
-    if ([...sources].reduce((sum, s) => sum + s.length, 0) > MAX_CHARS) {
+    const total = [...sources].reduce((sum, s) => sum + s.length, 0);
+    if (total > MAX_CHARS) {
       reset();
       return notify("Ce message est trop long pour être traduit", "error");
     }
 
     let failure: string | null = null;
     let broken: Passage[] = [];
+    const started = new Set<string>();
+    const paint = () => {
+      highlightPassages(
+        body.ownerDocument,
+        pending.filter((p) => started.has(p.source))
+      );
+      const done = [...sources].reduce((sum, s) => sum + (cache.has(s) ? s.length : 0), 0);
+      setProgress(Math.round((100 * done) / total));
+    };
     /** Place dans le message tout ce qui est déjà traduit. */
     const show = () => {
       const subjectText = title && cache.get(title);
@@ -98,13 +116,23 @@ export function useMessageTranslation({
         if (!applyTranslation(passage, translated)) broken.push(passage);
         return false;
       });
+      paint();
       setActive(true);
     };
     const fetchAll = async (texts: string[]) => {
-      failure = await askAi("translate", texts, lang, cache, { active: current, onProgress: show });
+      failure = await askAi("translate", texts, lang, cache, {
+        active: current,
+        ...BATCH,
+        onStart: (batch) => {
+          batch.forEach((source) => started.add(source));
+          paint();
+        },
+        onProgress: show,
+      });
     };
 
     setLoading(true);
+    paint();
     // Déjà traduit (retour après « Voir l'original », images affichées).
     if ([...sources].some((s) => cache.has(s))) show();
     await fetchAll([...sources]);
@@ -117,6 +145,7 @@ export function useMessageTranslation({
       show();
     }
     setLoading(false);
+    highlightPassages(body.ownerDocument, []);
 
     const received = [...sources].filter((s) => cache.has(s));
     if (!received.length) {
@@ -137,5 +166,14 @@ export function useMessageTranslation({
     if (wanted.current) translate();
   }, [translate]);
 
-  return { frame, active, loading, translatedSubject, translate, showOriginal, onFrameLoad };
+  return {
+    frame,
+    active,
+    loading,
+    progress,
+    translatedSubject,
+    translate,
+    showOriginal,
+    onFrameLoad,
+  };
 }

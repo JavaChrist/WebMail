@@ -55,6 +55,7 @@ function mapMessage(id: string, data: Record<string, unknown>): MailMessage {
     bcc: normalizeAddressList(data.bcc),
     subject: (data.subject as string) ?? "",
     snippet: data.snippet as string | undefined,
+    summary: data.summary as MailMessage["summary"],
     contentHtml: data.contentHtml as string | undefined,
     contentText: data.contentText as string | undefined,
     timestamp: toDate(data.timestamp),

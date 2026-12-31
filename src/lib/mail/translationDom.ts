@@ -149,3 +149,31 @@ export function applyTranslation(passage: Passage, translated: string): boolean 
   parent.insertBefore(content, anchor.nextSibling);
   return true;
 }
+
+const HIGHLIGHT = "webmail-ia";
+
+/**
+ * Colore les passages en cours de traduction, sans toucher au message : un
+ * navigateur trop ancien n'affiche simplement pas la couleur.
+ */
+export function highlightPassages(doc: Document, passages: Passage[]) {
+  const view = doc.defaultView;
+  if (!view?.CSS?.highlights || !view.Highlight) return;
+  if (!passages.length) {
+    view.CSS.highlights.delete(HIGHLIGHT);
+    return;
+  }
+  if (!doc.getElementById(HIGHLIGHT)) {
+    const style = doc.createElement("style");
+    style.id = HIGHLIGHT;
+    style.textContent = `::highlight(${HIGHLIGHT}) { background-color: #fbd0b5; color: #7c2d12; }`;
+    doc.head.appendChild(style);
+  }
+  const ranges = passages.map(({ nodes }) => {
+    const range = doc.createRange();
+    range.setStartBefore(nodes[0]);
+    range.setEndAfter(nodes[nodes.length - 1]);
+    return range;
+  });
+  view.CSS.highlights.set(HIGHLIGHT, new view.Highlight(...ranges));
+}
