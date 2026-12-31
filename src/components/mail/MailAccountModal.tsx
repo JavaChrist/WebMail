@@ -42,8 +42,8 @@ const empty: MailAccountFormValues = {
   imapPort: 993,
   imapSecure: true,
   smtpServer: "smtp.ionos.fr",
-  smtpPort: 587,
-  smtpSecure: false,
+  smtpPort: 465,
+  smtpSecure: true,
   color: DEFAULT_ACCOUNT_COLOR,
 };
 
