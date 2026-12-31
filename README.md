@@ -78,7 +78,7 @@ Vérifications : `npm run typecheck`, `npm run lint`, `npm test`.
 Les comptes, mots de passe, messages, brouillons, contacts et événements existants sont conservés. L'ordre compte :
 
 1. Déployer les index : `firebase deploy --only firestore:indexes --project <id>`, et attendre la fin de leur construction.
-2. Déployer l'application, sans rien changer aux variables. Les comptes existants continuent avec l'ancienne clé, et revenir à la version précédente reste possible.
+2. Déployer l'application, sans rien changer aux variables. Les comptes, existants ou nouveaux, continuent avec l'ancienne clé, et revenir à la version précédente reste possible.
 3. Vérifier la réception et l'envoi, puis déployer les règles : `firebase deploy --only firestore:rules --project <id>`.
 4. Ajouter `ENCRYPTION_KEY` (nouvelle valeur) et redéployer. Ne pas l'ajouter plus tôt : l'ancienne version l'utiliserait et ne saurait plus lire les mots de passe.
 5. Synchroniser chaque compte une fois : son mot de passe est rechiffré à ce moment. L'ancienne version ne peut plus le lire ensuite.

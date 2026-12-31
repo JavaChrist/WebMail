@@ -32,8 +32,19 @@ export function isLegacyCiphertext(encrypted: string): boolean {
   return !encrypted.startsWith(PREFIX);
 }
 
+/**
+ * Sans `ENCRYPTION_KEY`, garde le format de l'ancienne version tant que sa clé
+ * est présente : pendant la transition, les deux versions partagent la base et
+ * doivent lire les mêmes comptes. Le rechiffrement se fait dès que la clé
+ * serveur existe.
+ */
 export function encryptPassword(password: string): string {
   const key = serverKey();
+  const legacyKey = process.env.NEXT_PUBLIC_ENCRYPTION_KEY;
+  if (!key && legacyKey) {
+    console.warn("ENCRYPTION_KEY absente : mot de passe enregistré à l'ancien format");
+    return CryptoJS.AES.encrypt(password, legacyKey).toString();
+  }
   if (!key) {
     throw new ApiError(
       "Chiffrement non configuré : la variable serveur ENCRYPTION_KEY est absente",

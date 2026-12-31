@@ -32,10 +32,22 @@ describe("mots de passe des comptes mail", () => {
     expect(() => decryptPassword(stored)).toThrow();
   });
 
-  it("ne chiffre jamais sans clé serveur", () => {
+  it("refuse d'enregistrer un mot de passe sans aucune clé", () => {
+    vi.stubEnv("ENCRYPTION_KEY", "");
+    vi.stubEnv("NEXT_PUBLIC_ENCRYPTION_KEY", "");
+    expect(() => encryptPassword("secret")).toThrow();
+  });
+
+  it("reste lisible par l'ancienne version tant que la clé serveur manque", () => {
     vi.stubEnv("ENCRYPTION_KEY", "");
     vi.stubEnv("NEXT_PUBLIC_ENCRYPTION_KEY", LEGACY);
-    expect(() => encryptPassword("secret")).toThrow();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const stored = encryptPassword("secret");
+    expect(isLegacyCiphertext(stored)).toBe(true);
+    expect(CryptoJS.AES.decrypt(stored, LEGACY).toString(CryptoJS.enc.Utf8)).toBe("secret");
+    vi.stubEnv("ENCRYPTION_KEY", "cle-serveur-de-test-assez-longue");
+    expect(decryptPassword(stored)).toBe("secret");
+    expect(isLegacyCiphertext(encryptPassword("secret"))).toBe(false);
   });
 
   it("relit encore les anciens mots de passe pour les migrer", () => {
