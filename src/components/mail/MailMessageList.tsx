@@ -26,6 +26,7 @@ import { format, isToday, formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { readStyle } from "./readStyle";
 import type { MailMessage } from "@/types/mail";
 import MailActionBar from "./MailActionBar";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
@@ -53,7 +54,7 @@ export default function MailMessageList() {
     folders,
     selectedFolderId,
     syncing,
-    syncActiveAccount,
+    syncAccounts,
     activeAccount,
     archiveMessage,
     trashMessage,
@@ -380,12 +381,14 @@ export default function MailMessageList() {
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`truncate text-sm ${
-                          message.read ? "" : "font-semibold"
+                          readStyle(message.read, isDarkMode)
                         }`}
                       >
                         {senderLabel(message)}
                       </span>
-                      <span className="flex-shrink-0 text-xs opacity-60">
+                      <span
+                        className={`flex-shrink-0 text-xs ${readStyle(message.read, isDarkMode)}`}
+                      >
                         {formatDate(message.timestamp)}
                       </span>
                     </div>
@@ -395,7 +398,7 @@ export default function MailMessageList() {
                       )}
                       <span
                         className={`truncate text-sm ${
-                          message.read ? "opacity-80" : "font-medium"
+                          readStyle(message.read, isDarkMode)
                         }`}
                       >
                         {message.subject || "(sans objet)"}
@@ -479,7 +482,7 @@ export default function MailMessageList() {
                     </div>
                     {/* Pastille non-lu (masquée au survol pour laisser place aux actions) */}
                     {!message.read && (
-                      <span className="group-hover:hidden group-focus-within:hidden ml-1 w-2 h-2 rounded-full bg-blue-500" />
+                      <span className="group-hover:hidden group-focus-within:hidden ml-1 w-2.5 h-2.5 rounded-full bg-blue-600" />
                     )}
                   </div>
                 </li>
@@ -513,7 +516,7 @@ export default function MailMessageList() {
       >
         <button
           type="button"
-          onClick={syncActiveAccount}
+          onClick={syncAccounts}
           disabled={syncing}
           className="flex items-center gap-1.5 hover:underline"
         >

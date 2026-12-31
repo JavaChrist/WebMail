@@ -30,7 +30,7 @@ export default function MailTopBar({ onToggleSidebar }: MailTopBarProps) {
     searchTerm,
     setSearchTerm,
     syncing,
-    syncActiveAccount,
+    syncAccounts,
     totalUnread,
   } = useMail();
 
@@ -135,7 +135,7 @@ export default function MailTopBar({ onToggleSidebar }: MailTopBarProps) {
       <div className="flex items-center gap-0.5">
         <button
           type="button"
-          onClick={syncActiveAccount}
+          onClick={syncAccounts}
           disabled={syncing}
           title="Synchroniser"
           className={`${iconBtn} ${syncing ? "opacity-50" : ""}`}

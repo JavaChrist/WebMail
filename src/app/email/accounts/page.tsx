@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Plus, Mail, Edit2, Power, ArrowLeft } from "lucide-react";
+import { Plus, Mail, Edit2, ArrowLeft } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
+import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { auth } from "@/config/firebase";
 import type { MailAccount } from "@/types/mail";
@@ -109,7 +111,7 @@ export default function EmailAccountsPage() {
     setDeleting(true);
     try {
       const res = await deleteAccount(account.id);
-      // Si le compte supprimé était actif, en activer un autre s'il en reste.
+      // Si le compte supprimé était celui ouvert par défaut, en choisir un autre.
       if (account.isActive) {
         const remaining = accounts.filter((a) => a.id !== account.id);
         if (remaining[0]) {
@@ -127,18 +129,6 @@ export default function EmailAccountsPage() {
       showToast("Erreur lors de la suppression", "error");
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleToggleActive = async (account: MailAccount) => {
-    if (!auth.currentUser) return;
-    try {
-      await setActiveAccount(auth.currentUser.uid, account.id);
-      showToast(`${account.displayName} est désormais actif`);
-      await load();
-    } catch (error) {
-      console.error(error);
-      showToast("Erreur lors du changement de compte actif", "error");
     }
   };
 
@@ -203,22 +193,11 @@ export default function EmailAccountsPage() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => handleToggleActive(account)}
-                  title={account.isActive ? "Compte actif" : "Activer"}
-                  className={`p-2 rounded-lg ${
-                    account.isActive
-                      ? "text-green-500"
-                      : "hover:bg-gray-200 dark:hover:bg-gray-700"
-                  }`}
-                >
-                  <Power size={16} />
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     setEditing(account);
                     setModalOpen(true);
                   }}
+                  title="Modifier le compte"
                   className="p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"
                 >
                   <Edit2 size={16} />
@@ -229,11 +208,16 @@ export default function EmailAccountsPage() {
               <div className="truncate">{account.email}</div>
               <div>SMTP: {account.smtpServer}:{account.smtpPort}</div>
               <div>IMAP: {account.imapServer}:{account.imapPort}</div>
-              {account.isActive && (
-                <span className="inline-block mt-2 px-2 py-0.5 text-xs rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300">
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100">
                   Actif
                 </span>
-              )}
+                <span className="text-xs">
+                  {account.lastSyncAt
+                    ? `Relevé ${formatDistanceToNow(account.lastSyncAt, { locale: fr, addSuffix: true })}`
+                    : "Pas encore relevé"}
+                </span>
+              </div>
             </div>
           </div>
         ))}

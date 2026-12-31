@@ -5,6 +5,7 @@ import { format, isToday } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { readStyle } from "./readStyle";
 import { SEARCH_DEPTH } from "@/hooks/mail/useMailSearch";
 
 function formatDate(date: Date): string {
@@ -92,12 +93,14 @@ export default function MailSearchResults() {
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`truncate text-sm ${
-                        message.read ? "" : "font-semibold"
+                        readStyle(message.read, isDarkMode)
                       }`}
                     >
                       {message.from.name || message.from.email || "(inconnu)"}
                     </span>
-                    <span className="flex-shrink-0 text-xs opacity-60">
+                    <span
+                        className={`flex-shrink-0 text-xs ${readStyle(message.read, isDarkMode)}`}
+                      >
                       {formatDate(message.timestamp)}
                     </span>
                   </div>
@@ -107,7 +110,7 @@ export default function MailSearchResults() {
                     )}
                     <span
                       className={`truncate text-sm ${
-                        message.read ? "opacity-80" : "font-medium"
+                        readStyle(message.read, isDarkMode)
                       }`}
                     >
                       {message.subject || "(sans objet)"}

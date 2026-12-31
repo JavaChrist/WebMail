@@ -13,6 +13,7 @@ import type {
   ComposeDraft,
   ComposePrefill,
   FolderType,
+  MailAccount,
   MailFolder,
   MailFolderNode,
   MailMessage,
@@ -112,7 +113,7 @@ interface MailContextValue {
   discardDraft: (id: string) => Promise<void>;
 
   syncing: boolean;
-  syncActiveAccount: () => Promise<void>;
+  syncAccounts: () => Promise<void>;
 
   quota: MailQuota | null;
   quotaLoading: boolean;
@@ -493,58 +494,83 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
   }, [activeAccountId]);
   const { refreshQuota } = quotaApi;
 
+  // Toujours la liste affichée : le dossier ouvert peut changer en cours de synchro.
+  const reloadMessagesRef = useRef(reloadMessages);
+  useEffect(() => {
+    reloadMessagesRef.current = reloadMessages;
+  }, [reloadMessages]);
+
+  /** Relève les comptes l'un après l'autre ; un compte en échec n'arrête pas les autres. */
   const runSync = useCallback(
-    async (accountId: string, silent: boolean) => {
-      if (syncingRef.current) return;
+    async (list: MailAccount[], silent: boolean) => {
+      if (syncingRef.current || !list.length) return;
       syncingRef.current = true;
       setSyncing(true);
+      let total = 0;
+      const failures: string[] = [];
       try {
-        let total = 0;
-        for (let pass = 0; pass < MAX_SYNC_PASSES; pass++) {
-          const result = await apiJson<{
-            synced: number;
-            removed: number;
-            pending: boolean;
-          }>("/api/mail/sync", { accountId });
-          total += result.synced;
-          await Promise.all([reloadMessages(), reloadFolders(accountId)]);
-          // Première importation : on enchaîne les passes tant que l'utilisateur
-          // reste sur ce compte ; la suite reprendra à la prochaine synchro.
-          if (!result.pending || activeAccountRef.current !== accountId) break;
+        for (const account of list) {
+          try {
+            // Première importation : on enchaîne les passes jusqu'à la fin.
+            for (let pass = 0; pass < MAX_SYNC_PASSES; pass++) {
+              const result = await apiJson<{
+                synced: number;
+                removed: number;
+                pending: boolean;
+              }>("/api/mail/sync", { accountId: account.id });
+              total += result.synced;
+              await Promise.all([
+                activeAccountRef.current === account.id && reloadMessagesRef.current(),
+                reloadFolders(account.id),
+              ]);
+              if (!result.pending) break;
+            }
+          } catch (error) {
+            console.error(`Synchronisation échouée (${account.id}):`, error);
+            const reason = error instanceof Error ? error.message : "erreur inconnue";
+            failures.push(`${account.displayName} : ${reason}`);
+          }
         }
         refreshSearch();
         await reloadAccounts();
         if (!silent) {
-          showToast(total ? `${total} nouveau(x) message(s)` : "Messagerie à jour");
+          if (failures.length) showToast(failures.join(" "), "error");
+          else showToast(total ? `${total} nouveau(x) message(s)` : "Messagerie à jour");
         }
-      } catch (error) {
-        if (silent) console.error("Synchronisation automatique échouée:", error);
-        else showError(error, "Erreur de synchronisation");
       } finally {
         syncingRef.current = false;
         setSyncing(false);
       }
     },
-    [reloadMessages, reloadFolders, reloadAccounts, refreshSearch, showToast, showError]
+    [reloadFolders, reloadAccounts, refreshSearch, showToast]
   );
 
-  const syncActiveAccount = useCallback(async () => {
-    if (!activeAccountId) {
+  /** Le compte affiché d'abord, puis les autres. */
+  const syncOrder = useMemo(
+    () => [...accounts].sort(
+      (a, b) => Number(b.id === activeAccountId) - Number(a.id === activeAccountId)
+    ),
+    [accounts, activeAccountId]
+  );
+
+  const syncAccounts = useCallback(async () => {
+    if (!syncOrder.length) {
       showToast("Aucun compte email à synchroniser", "error");
       return;
     }
-    await runSync(activeAccountId, false);
+    await runSync(syncOrder, false);
     refreshQuota();
-  }, [activeAccountId, runSync, refreshQuota, showToast]);
+  }, [syncOrder, runSync, refreshQuota, showToast]);
 
-  // Synchronisation automatique : à l'ouverture d'un compte, puis toutes les
-  // cinq minutes. La référence évite de réarmer l'intervalle à chaque rendu.
+  // Synchronisation automatique de tous les comptes : à l'ouverture, puis toutes
+  // les cinq minutes. La référence évite de réarmer l'intervalle à chaque rendu.
   const autoSyncRef = useRef<(force: boolean) => void>(() => undefined);
   useEffect(() => {
     autoSyncRef.current = (force) => {
-      if (!activeAccount || document.hidden) return;
-      const last = activeAccount.lastSyncAt?.getTime() ?? 0;
-      if (force || Date.now() - last > STALE_MS) runSync(activeAccount.id, true);
+      if (document.hidden) return;
+      const stale = (a: MailAccount) =>
+        Date.now() - (a.lastSyncAt?.getTime() ?? 0) > STALE_MS;
+      runSync(force ? syncOrder : syncOrder.filter(stale), true);
     };
   });
   useEffect(() => {
@@ -647,7 +673,7 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
     discardDraft,
 
     syncing,
-    syncActiveAccount,
+    syncAccounts,
 
     quota: quotaApi.quota,
     quotaLoading: quotaApi.quotaLoading,
