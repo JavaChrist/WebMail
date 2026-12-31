@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import Modal from "@/components/Modal";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 
 interface MailConfirmModalProps {
@@ -48,30 +49,20 @@ export default function MailConfirmModal({
   const isConfirmDisabled = loading || confirmDisabled || textMismatch;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[120] p-4">
-      <div
-        className="w-full max-w-md rounded-xl p-6 bg-surface text-ink"
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            {destructive && (
-              <AlertTriangle size={20} className="text-red-500" />
-            )}
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="p-2 rounded-lg hover:bg-black/10"
-          >
-            <X size={20} />
-          </button>
-        </div>
-
+    <Modal
+      width="sm:max-w-md"
+      onClose={onCancel}
+      title={
+        <span className="flex items-center gap-2">
+          {destructive && <AlertTriangle size={20} className="flex-none text-red-500" />}
+          {title}
+        </span>
+      }
+    >
         <div
           className={`flex items-start gap-3 p-3 rounded-lg text-sm ${
             destructive
-              ? "bg-red-50"
+              ? "bg-red-500/10"
               : "bg-subtle"
           }`}
         >
@@ -121,7 +112,6 @@ export default function MailConfirmModal({
             {loading ? "Veuillez patienter…" : confirmLabel}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
+import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { SettingsProvider } from "@/context/SettingsContext";
 import ServiceWorkerRegister from "./ServiceWorkerRegister";
 import AppRail from "@/components/AppRail";
+import SettingsDialog from "@/components/settings/SettingsDialog";
 import UpdateModal from "@/components/system/UpdateModal";
 
 /** Pages rendues seules : redirection de départ et authentification. */
@@ -27,6 +29,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto pt-safe">
             {children}
           </main>
+          <Suspense>
+            <SettingsDialog />
+          </Suspense>
         </div>
       )}
     </SettingsProvider>

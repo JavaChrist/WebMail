@@ -124,8 +124,11 @@ interface MailContextValue {
   openReply: (message: MailMessage, mode: ReplyMode) => void;
   closeCompose: () => void;
   updateDraft: ReturnType<typeof useMailCompose>["updateDraft"];
-  /** Enregistre le brouillon et ferme la fenêtre ; faux en cas d'échec. */
-  saveDraft: () => Promise<boolean>;
+  /**
+   * Enregistre le brouillon et ferme la fenêtre ; faux en cas d'échec. Avec un
+   * message en paramètre (envoi échoué), la fenêtre ouverte n'est pas touchée.
+   */
+  saveDraft: (failed?: ComposeDraft) => Promise<boolean>;
   discardDraft: (id: string) => Promise<void>;
 
   syncing: boolean;
@@ -551,10 +554,11 @@ export function MailProvider({
     [accounts, openCompose, quoteOriginal]
   );
 
-  const saveDraft = useCallback(async () => {
-    if (!composeDraft) return false;
-    const account = accounts.find((a) => a.id === composeDraft.accountId);
-    const target = foldersByAccount[composeDraft.accountId]?.find(
+  const saveDraft = useCallback(async (failed?: ComposeDraft) => {
+    const draft = failed ?? composeDraft;
+    if (!draft) return false;
+    const account = accounts.find((a) => a.id === draft.accountId);
+    const target = foldersByAccount[draft.accountId]?.find(
       (f) => f.folderType === "drafts"
     );
     if (!account || !target) {
@@ -562,11 +566,11 @@ export function MailProvider({
       return false;
     }
     try {
-      await saveDraftService(composeDraft, target.id, {
+      await saveDraftService(draft, target.id, {
         email: account.email,
         name: account.displayName,
       });
-      closeCompose();
+      if (!failed) closeCompose();
       showToast("Brouillon enregistré");
       reloadMessages();
       return true;

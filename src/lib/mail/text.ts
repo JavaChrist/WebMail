@@ -16,9 +16,13 @@ export function plainTextToHtml(value: string): string {
 export function htmlToPlainText(html: string): string {
   return html
     .replace(/<(style|script|head)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<br\b[^>]*>/gi, "\n")
+    // Un bloc commence à la ligne : « Bonjour<div>suite</div> » fait deux lignes.
+    .replace(/<(div|p|ul|ol|li|table|blockquote|h[1-6])\b[^>]*>/gi, "\u0000")
     .replace(/<\/(div|p|li|tr|h[1-6])\s*>/gi, "\n")
     .replace(/<[^>]+>/g, "")
+    .replace(/(^|\n)[ \t]*(?:\u0000[ \t]*)+/g, "$1")
+    .replace(/[ \t]*(?:\u0000[ \t]*)+/g, "\n")
     .replace(/&nbsp;/gi, " ")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")

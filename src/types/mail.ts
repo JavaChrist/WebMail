@@ -156,6 +156,8 @@ export interface ComposeDraft {
   /** Message dont les pièces jointes sont reprises à l'envoi. */
   forwardMessageId?: string;
   forwardAttachments?: MailAttachment[];
+  /** Corps déjà signé (brouillon, envoi annulé) : à rouvrir tel quel. */
+  keepBody?: boolean;
 }
 
 export type ComposePrefill = Partial<ComposeDraft>;

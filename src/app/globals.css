@@ -81,3 +81,22 @@ body {
 .notification-enter {
   animation: slideIn 0.3s ease-out;
 }
+
+/* Texte mis en forme (messages, signatures) : Tailwind retire les puces et la
+   couleur des liens, que les destinataires verront pourtant. */
+.rich-text ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+.rich-text ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+.rich-text a {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+.rich-text img {
+  display: inline;
+  max-width: 100%;
+}

@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { useSettings } from "@/context/SettingsContext";
 import { getFoldersByAccount } from "@/lib/mail/folderService";
-import type { Settings } from "@/lib/settings";
+import { FONTS, FONT_SIZES, type Settings } from "@/lib/settings";
 import type { MailFolder } from "@/types/mail";
 import type { SectionProps } from "./sections";
-import { Card, Group, Radios, Toggle } from "./ui";
+import { SignaturesCard, TemplatesCard } from "./SnippetCards";
+import { Card, FIELD, Group, LINK_BUTTON, Radios, Select, Toggle } from "./ui";
 
 const BAR = "rounded border bg-surface";
 const LAYOUTS: {
@@ -128,7 +129,87 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
         />
       </Card>
 
-      <Card title="Rédiger et répondre" description="Citation et pièces jointes">
+      <SignaturesCard accounts={accounts} showToast={showToast} />
+
+      <Card
+        title="Rédiger et répondre"
+        description="Format, style de texte, délai d'envoi, citation"
+      >
+        <Radios
+          title="Format des messages envoyés"
+          value={mail.format}
+          choices={[
+            { value: "both", label: "HTML et texte brut (conseillé)" },
+            { value: "html", label: "HTML seul" },
+            { value: "text", label: "Texte brut, sans mise en forme ni image" },
+          ]}
+          onChange={(value) => update("mail", { format: value })}
+        />
+        {mail.format !== "text" && (
+          <Group
+            title="Style de texte par défaut"
+            hint="« Automatique » laisse la messagerie du destinataire choisir."
+          >
+            <div className="flex flex-wrap gap-4">
+              <Select
+                label="Police"
+                value={mail.fontFamily}
+                choices={FONTS.map((f) => ({ value: f, label: f || "Automatique" }))}
+                onChange={(value) => update("mail", { fontFamily: value })}
+              />
+              <Select
+                label="Taille"
+                value={mail.fontSize}
+                choices={FONT_SIZES.map((f) => ({
+                  value: f,
+                  label: f ? `${f} px` : "Automatique",
+                }))}
+                onChange={(value) => update("mail", { fontSize: value })}
+              />
+              <div className="flex flex-col gap-1.5 text-sm font-semibold">
+                <label htmlFor="couleur-texte">Couleur</label>
+                <span className="flex items-center gap-1">
+                  <input
+                    id="couleur-texte"
+                    type="color"
+                    value={mail.fontColor || "#111827"}
+                    onChange={(e) => update("mail", { fontColor: e.target.value })}
+                    className={`${FIELD} w-[64px] cursor-pointer p-1`}
+                  />
+                  {mail.fontColor && (
+                    <button
+                      type="button"
+                      className={LINK_BUTTON}
+                      onClick={() => update("mail", { fontColor: "" })}
+                    >
+                      Automatique
+                    </button>
+                  )}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-[10px] border bg-white p-4 text-[15px] text-gray-900">
+              <div style={{
+                  fontFamily: mail.fontFamily || undefined,
+                  fontSize: mail.fontSize || undefined,
+                  color: mail.fontColor || undefined,
+                }}>Voici à quoi ressembleront vos messages.</div>
+            </div>
+          </Group>
+        )}
+        <Radios
+          title="Annuler l'envoi"
+          hint="Pendant ce délai, un bouton « Annuler » rouvre le message."
+          value={String(mail.sendDelay) as "0" | "5" | "10"}
+          choices={[
+            { value: "0", label: "Sans délai" },
+            { value: "5", label: "5 secondes" },
+            { value: "10", label: "10 secondes" },
+          ]}
+          onChange={(value) =>
+            update("mail", { sendDelay: Number(value) as 0 | 5 | 10 })
+          }
+        />
         <div className="flex flex-col">
           <Toggle
             label="Citer le message d'origine dans la réponse"
@@ -142,6 +223,8 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
           />
         </div>
       </Card>
+
+      <TemplatesCard showToast={showToast} />
 
       <Card title="Dossiers" description="Choisir les dossiers affichés">
         {accounts.map((a) => (
