@@ -12,7 +12,7 @@ import {
   Settings,
   Users,
 } from "lucide-react";
-import { auth } from "@/config/firebase";
+import { signOutHere } from "@/lib/session";
 import IconTile from "@/components/settings/IconTile";
 import { openSettings } from "@/lib/settingsLink";
 
@@ -59,7 +59,7 @@ export default function AppRail() {
       <span>Réglages</span>
     </button>
   );
-  const signOut = () => auth.signOut().then(() => router.push("/login"));
+  const signOut = () => signOutHere().then(() => router.push("/login"));
 
   return (
     <>

@@ -67,3 +67,13 @@ export function diffFolder(
   }
   return { gone, changed };
 }
+
+/**
+ * Délai avant qu'une boîte en échec soit relevée à nouveau par la tâche
+ * planifiée : insister toutes les 5 minutes avec un mauvais mot de passe
+ * pourrait faire bloquer la boîte par son hébergeur.
+ */
+export function nextTryDelay(failures: number): number {
+  const minutes = failures < 2 ? 0 : 5 * 2 ** Math.min(failures - 1, 7);
+  return Math.min(minutes, 6 * 60) * 60_000;
+}

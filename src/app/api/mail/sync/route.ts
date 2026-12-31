@@ -6,7 +6,8 @@ import { errorResponse, readJson, verifyRequest } from "@/lib/mail/apiAuth";
 // IMAP (sockets TCP) nécessite le runtime Node, pas edge.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// 15 s d'attente si une relève est déjà en cours, puis une passe complète.
+export const maxDuration = 90;
 
 export async function POST(request: Request) {
   try {

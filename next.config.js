@@ -16,7 +16,7 @@ const nextConfig = {
         ],
     },
     // Chargés tels quels par Node, sans passer par le bundler.
-    serverExternalPackages: ['firebase-admin', 'imapflow', 'mailparser', 'nodemailer'],
+    serverExternalPackages: ['firebase-admin', 'imapflow', 'mailparser', 'nodemailer', 'web-push'],
     async headers() {
         return [
             {

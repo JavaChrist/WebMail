@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { KeyRound, LogOut, UserCheck } from "lucide-react";
 import { auth } from "@/config/firebase";
+import { signOutHere } from "@/lib/session";
 import { useSettings } from "@/context/SettingsContext";
 import type { SectionProps } from "./sections";
 import {
@@ -146,7 +147,7 @@ export default function SecuritySection({ accounts, onEditAccount, showToast }: 
         <button
           type="button"
           className={SECONDARY_BUTTON}
-          onClick={() => auth.signOut().then(() => router.push("/login"))}
+          onClick={() => signOutHere().then(() => router.push("/login"))}
         >
           <LogOut size={17} />
           Se déconnecter

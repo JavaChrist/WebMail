@@ -14,7 +14,7 @@ export class ApiError extends Error {
  * Liste blanche facultative : `ALLOWED_EMAILS=a@x.fr,b@y.fr`. Si elle est
  * définie, seules ces adresses peuvent utiliser les API (IMAP, SMTP, IA).
  */
-function isAllowed(email?: string): boolean {
+export function isAllowed(email?: string): boolean {
   const allowed = (process.env.ALLOWED_EMAILS ?? "")
     .split(",")
     .map((e) => e.trim().toLowerCase())

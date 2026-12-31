@@ -17,6 +17,8 @@ import {
 import { ConnectionLostError, withImap, type OwnedAccount } from "./accountAccess";
 import { mergeSettings, DEFAULT_SETTINGS, type Settings } from "@/lib/settings";
 import { ensureMailbox, loadServerFolders, type ServerFolder } from "./imapFolders";
+import type { Arrival } from "./notification";
+import { notifyArrivals } from "./push";
 import { listsSender, runRules } from "./rules";
 import { parseMessage, type ParsedMessage } from "./messageParser";
 import {
@@ -25,12 +27,13 @@ import {
   planNew,
   type ServerState,
 } from "./syncPlan";
+import { withSyncLock } from "./syncLock";
 
 const ACCOUNTS = "mailAccounts";
 const FOLDERS = "mailFolders";
 const MESSAGES = "mailMessages";
 
-/** Budget d'une passe : reste sous `maxDuration` (60 s) même avec un lot en cours. */
+/** Budget d'une passe : reste sous `maxDuration` (90 s) même avec un lot en cours. */
 const TIME_BUDGET_MS = 35_000;
 /** Au-delà, une session coupée n'est pas reprise dans la même requête. */
 const RETRY_WINDOW_MS = 28_000;
@@ -43,6 +46,10 @@ const RECONCILE_WINDOW = 200;
 /** Reprise de l'ancienne version : messages rattachés par dossier, et par lot. */
 const ADOPT_WINDOW = 1000;
 const ADOPT_CHUNK = 200;
+/** Un message plus ancien, rangé en réception par un autre client, n'est pas annoncé. */
+const NOTIFY_MAX_AGE_MS = 24 * 3600_000;
+/** Précision de `lastSyncedAt` : une écriture par dossier à chaque relève coûterait cher. */
+const SYNCED_AT_STEP_MS = 15 * 60_000;
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 /** Limites d'un batch Firestore : 500 écritures et ~10 Mio. */
 const MAX_BATCH_BYTES = 8_000_000;
@@ -272,6 +279,8 @@ interface Arrived {
   messageId: string;
   parsed: ParsedMessage;
   date: Date;
+  /** Arrivée sur le serveur, que l'expéditeur ne peut pas choisir. */
+  received: Date;
   read: boolean;
   starred: boolean;
 }
@@ -279,6 +288,8 @@ interface Arrived {
 class AccountSync {
   synced = 0;
   removed = 0;
+  /** Messages enregistrés à annoncer par une notification. */
+  private readonly arrivals: Arrival[] = [];
 
   constructor(
     private readonly client: ImapFlow,
@@ -296,6 +307,15 @@ class AccountSync {
   }
 
   async run(): Promise<SyncResult> {
+    try {
+      return await this.syncFolders();
+    } finally {
+      // Même après une coupure : la reprise ne reverra pas ces messages.
+      await notifyArrivals(this.account, this.arrivals);
+    }
+  }
+
+  private async syncFolders(): Promise<SyncResult> {
     const records = await reconcileFolders(this.account, await this.client.list());
     // Réception, puis dossiers système, puis les autres en commençant par le
     // moins récemment synchronisé : aucun dossier n'est oublié.
@@ -377,10 +397,12 @@ class AccountSync {
       await this.importMessages(record, chunk, "new");
       await this.saveFolder(record, { lastSeenUid: Math.max(...chunk) });
     }
-    await adminDb
-      .collection(FOLDERS)
-      .doc(record.id)
-      .update({ lastSyncedAt: Timestamp.now() });
+    if (Date.now() - record.lastSyncedAt > SYNCED_AT_STEP_MS) {
+      await adminDb
+        .collection(FOLDERS)
+        .doc(record.id)
+        .update({ lastSyncedAt: Timestamp.now() });
+    }
     return planNew(uids, record.lastSeenUid, 1).length > 0;
   }
 
@@ -557,6 +579,7 @@ class AccountSync {
     const now = Timestamp.now();
     const missing = new Map<number, (typeof headers)[number]>();
     const blocked: number[] = [];
+    const announce: Arrival[] = [];
 
     for (const m of headers) {
       let known = existing.get(idOf(m));
@@ -636,14 +659,28 @@ class AccountSync {
           messageId,
           parsed,
           date: parsed.date ?? new Date(head.internalDate ?? Date.now()),
+          received: new Date(head.internalDate ?? Date.now()),
           read:
             record.folderType === "sent" || (head.flags?.has("\\Seen") ?? false),
           starred: head.flags?.has("\\Flagged") ?? false,
         });
       }
       const kept = mode === "new" ? await this.sortArrivals(record, arrived) : arrived;
-      for (const { uid, messageId, parsed, date, read, starred } of kept) {
-        await writer.set(adminDb.collection(MESSAGES).doc(), {
+      for (const { uid, messageId, parsed, date, received, read, starred } of kept) {
+        const ref = adminDb.collection(MESSAGES).doc();
+        if (
+          mode === "new" &&
+          record.folderType === "inbox" &&
+          !read &&
+          Date.now() - received.getTime() < NOTIFY_MAX_AGE_MS
+        ) {
+          announce.push({
+            id: ref.id,
+            sender: parsed.from.name || parsed.from.email,
+            subject: parsed.subject,
+          });
+        }
+        await writer.set(ref, {
           userId: this.account.userId,
           accountId: this.account.id,
           folderIds: [record.id],
@@ -675,6 +712,7 @@ class AccountSync {
       }
     }
     await writer.flush();
+    this.arrivals.push(...announce);
     if (blocked.length) await this.moveToSpam(blocked);
   }
 
@@ -764,7 +802,7 @@ class AccountSync {
   }
 }
 
-export async function syncAccount(account: OwnedAccount): Promise<SyncResult> {
+async function syncOnce(account: OwnedAccount): Promise<SyncResult> {
   const start = Date.now();
   const saved = await adminDb.collection("userSettings").doc(account.userId).get();
   const { mail } = mergeSettings(DEFAULT_SETTINGS, saved.data());
@@ -779,4 +817,17 @@ export async function syncAccount(account: OwnedAccount): Promise<SyncResult> {
     if (!(error instanceof ConnectionLostError) || now - start > RETRY_WINDOW_MS) throw error;
     return attempt(Math.max(start + TIME_BUDGET_MS, now + 10_000));
   }
+}
+
+/**
+ * Relève un compte, une seule relève à la fois. `scheduled` : appel de la tâche
+ * planifiée, qui reçoit `null` quand elle doit passer son tour.
+ */
+export function syncAccount(account: OwnedAccount): Promise<SyncResult>;
+export function syncAccount(
+  account: OwnedAccount,
+  options: { scheduled: true }
+): Promise<SyncResult | null>;
+export function syncAccount(account: OwnedAccount, { scheduled = false } = {}) {
+  return withSyncLock(account.id, scheduled, () => syncOnce(account));
 }

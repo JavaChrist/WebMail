@@ -43,3 +43,5 @@ export function closeSettings() {
 export const ACCOUNTS_EVENT = "webmail:accounts";
 /** Prévient le courrier que des messages ont été déplacés dans les réglages. */
 export const MESSAGES_EVENT = "webmail:messages";
+/** Demande au courrier ouvert d'afficher un message (`detail` : son identifiant). */
+export const OPEN_MESSAGE_EVENT = "webmail:open-message";
