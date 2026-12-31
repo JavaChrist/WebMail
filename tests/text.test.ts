@@ -48,3 +48,14 @@ describe("texte", () => {
     expect(mentionsAttachment("Bonjour, à demain.")).toBe(false);
   });
 });
+
+describe("htmlToPlainText, texte saisi dans l'éditeur", () => {
+  it("garde les retours à la ligne", () => {
+    expect(htmlToPlainText("Bonjour<div>ligne 2</div><div><br></div><div>fin</div>")).toBe(
+      "Bonjour\nligne 2\n\nfin"
+    );
+    expect(
+      htmlToPlainText('Bonjour<br data-x="1"><br data-x="1"><div data-y="s"><p><b>Alex</b></p></div>')
+    ).toBe("Bonjour\n\nAlex");
+  });
+});

@@ -7,12 +7,10 @@ import {
   Trash2,
   Eye,
   EyeOff,
-  Eraser,
   Loader2,
   PlugZap,
 } from "lucide-react";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
-import { auth } from "@/config/firebase";
 import type { MailAccount } from "@/types/mail";
 import {
   testConnection,
@@ -21,7 +19,7 @@ import {
 } from "@/lib/mail/accountService";
 import { ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "@/lib/mail/constants";
 import { directTls } from "@/lib/mail/mailPorts";
-import MailSignatureEditor from "./MailSignatureEditor";
+import Modal from "@/components/Modal";
 
 interface MailAccountModalProps {
   isOpen: boolean;
@@ -124,23 +122,7 @@ export default function MailAccountModal({
   const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[120] p-4 max-sm:p-0">
-      <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl p-6 max-sm:max-w-none max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:pt-safe max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] bg-surface text-ink"
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-xl font-semibold">
-            {account ? "Modifier le compte" : "Nouveau compte"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-black/10"
-          >
-            <X size={20} />
-          </button>
-        </div>
-
+    <Modal title={account ? "Modifier le compte" : "Nouveau compte"} onClose={onClose}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -301,34 +283,9 @@ export default function MailAccountModal({
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-sm font-medium">Signature</label>
-              <button
-                type="button"
-                onClick={() => {
-                  set("signature", "");
-                  set("signatureData", null);
-                }}
-                disabled={!values.signature && !values.signatureData}
-                title="Vide uniquement le champ signature (ne supprime pas le compte)"
-                className="flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg disabled:opacity-40 text-muted hover:bg-subtle"
-              >
-                <Eraser size={14} />
-                Effacer la signature
-              </button>
-            </div>
-            <MailSignatureEditor
-              value={values.signature}
-              data={values.signatureData}
-              onChange={(html, sigData) => {
-                set("signature", html);
-                set("signatureData", sigData);
-              }}
-              userId={auth.currentUser?.uid ?? null}
-              accountId={account?.id ?? null}
-            />
-          </div>
+          <p className="text-xs text-muted">
+            Les signatures se règlent dans Courrier, rubrique Signatures.
+          </p>
 
           {account && onUnblock && (account.blockedSenders ?? []).length > 0 && (
             <div>
@@ -391,7 +348,6 @@ export default function MailAccountModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

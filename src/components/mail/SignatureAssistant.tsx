@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { Image as ImageIcon, Plus, X, Trash2, Loader2 } from "lucide-react";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage } from "@/config/firebase";
+import { prepareImage } from "@/lib/mail/editorImage";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
 import { escapeHtml } from "@/lib/mail/text";
 import type { SignatureData, SignatureSocial } from "@/types/mail";
@@ -130,30 +129,16 @@ export function generateSignatureHtml(d: SignatureData): string {
   return table + below + socialRow;
 }
 
-interface MailSignatureEditorProps {
-  value: string;
-  data?: SignatureData | null;
-  onChange: (html: string, data: SignatureData | null) => void;
-  userId?: string | null;
-  accountId?: string | null;
+interface SignatureAssistantProps {
+  data: SignatureData;
+  onChange: (html: string, data: SignatureData) => void;
 }
 
-export default function MailSignatureEditor({
-  value,
-  data,
-  onChange,
-  userId,
-  accountId,
-}: MailSignatureEditorProps) {
-  // Signature héritée (HTML libre sans données structurées) : ouvrir l'onglet HTML
-  // pour ne pas écraser l'existant ; sinon l'assistant par défaut.
-  const [tab, setTab] = useState<"assistant" | "html">(() =>
-    !data && value ? "html" : "assistant"
-  );
+/** Formulaire guidé : produit une signature en deux colonnes. */
+export default function SignatureAssistant({ data: current, onChange }: SignatureAssistantProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const current: SignatureData = data ?? {};
   const titles = current.titles ?? [];
   const socials = current.socials ?? [];
 
@@ -162,23 +147,14 @@ export default function MailSignatureEditor({
   const update = (patch: Partial<SignatureData>) =>
     emit({ ...current, ...patch });
 
+  /** L'image est intégrée à la signature : aucun hébergement à prévoir. */
   const uploadImage = async (file: File): Promise<string | null> => {
-    if (!userId) {
-      setError("Connexion requise pour téléverser. Utilisez une URL à la place.");
-      return null;
-    }
     setError(null);
     setUploading(true);
     try {
-      const safe = file.name.replace(/[^\w.\-]+/g, "_");
-      const path = `signatures/${userId}/${accountId ?? "default"}/${Date.now()}_${safe}`;
-      const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file);
-      return await getDownloadURL(storageRef);
-    } catch {
-      setError(
-        "Échec du téléversement (règles Storage non déployées ?). Utilisez une URL en repli."
-      );
+      return (await prepareImage(file)).url;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Cette image n'est pas lisible");
       return null;
     } finally {
       setUploading(false);
@@ -214,34 +190,7 @@ export default function MailSignatureEditor({
 
   const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
   const smallField = `px-2 py-1.5 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
-  const tabBtn = (active: boolean) =>
-    `px-3 py-1.5 text-sm rounded-lg ${
-      active
-        ? "bg-accent text-white"
-        : "bg-subtle hover:bg-line"
-    }`;
-
   return (
-    <div>
-      {/* Onglets */}
-      <div className="flex items-center gap-2 mb-3">
-        <button
-          type="button"
-          onClick={() => setTab("assistant")}
-          className={tabBtn(tab === "assistant")}
-        >
-          Assistant
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("html")}
-          className={tabBtn(tab === "html")}
-        >
-          HTML
-        </button>
-      </div>
-
-      {tab === "assistant" ? (
         <div className="space-y-4">
           {/* Image / avatar */}
           <div>
@@ -270,7 +219,7 @@ export default function MailSignatureEditor({
                   ) : (
                     <ImageIcon size={14} />
                   )}
-                  Téléverser
+                  Choisir une image
                   <input
                     type="file"
                     accept="image/*"
@@ -283,7 +232,7 @@ export default function MailSignatureEditor({
                 </label>
                 <input
                   type="url"
-                  value={current.imageUrl ?? ""}
+                  value={current.imageUrl?.startsWith("data:") ? "" : current.imageUrl ?? ""}
                   onChange={(e) => update({ imageUrl: e.target.value })}
                   placeholder="ou URL de l'image"
                   spellCheck={false}
@@ -300,7 +249,7 @@ export default function MailSignatureEditor({
               type="text"
               value={current.name ?? ""}
               onChange={(e) => update({ name: e.target.value })}
-              placeholder="Grohens Christian"
+              placeholder="Camille Martin"
               spellCheck
               lang="fr"
               className={field}
@@ -384,7 +333,7 @@ export default function MailSignatureEditor({
                     website: { ...current.website, label: e.target.value },
                   })
                 }
-                placeholder="Libellé (www.javachrist.fr)"
+                placeholder="Libellé (www.exemple.fr)"
                 spellCheck={false}
                 className={field}
               />
@@ -396,7 +345,7 @@ export default function MailSignatureEditor({
                     website: { ...current.website, url: e.target.value },
                   })
                 }
-                placeholder="https://www.javachrist.fr"
+                placeholder="https://www.exemple.fr"
                 spellCheck={false}
                 className={field}
               />
@@ -446,7 +395,7 @@ export default function MailSignatureEditor({
                   />
                   <input
                     type="url"
-                    value={s.iconUrl ?? ""}
+                    value={s.iconUrl?.startsWith("data:") ? "" : s.iconUrl ?? ""}
                     onChange={(e) => setSocial(i, { iconUrl: e.target.value })}
                     placeholder="URL icône (option)"
                     spellCheck={false}
@@ -491,42 +440,5 @@ export default function MailSignatureEditor({
 
           {error && <p className="text-xs text-red-500">{error}</p>}
         </div>
-      ) : (
-        // Onglet HTML libre (avancé) — édite directement le HTML stocké.
-        <div>
-          <textarea
-            value={value}
-            // Nettoyé à l'affichage et à l'insertion : le faire à chaque frappe
-            // réécrirait les balises en cours de saisie.
-            onChange={(e) => onChange(e.target.value, null)}
-            rows={8}
-            placeholder="<table>…</table>"
-            spellCheck={false}
-            className={`${field} font-mono text-xs`}
-          />
-          <p className="mt-1 text-xs opacity-60">
-            Édition HTML avancée. Modifier ici réinitialise l&apos;assistant
-            (les champs structurés sont alors vidés).
-          </p>
-        </div>
-      )}
-
-      {/* Aperçu temps réel (fond blanc, comme dans un client mail) */}
-      <div className="mt-3">
-        <div className="text-xs font-medium opacity-60 mb-1">Aperçu</div>
-        <div className="rounded-lg border border-gray-300 bg-white p-3 overflow-x-auto">
-          {value ? (
-            <div
-              className="text-sm text-gray-900"
-              dangerouslySetInnerHTML={{ __html: sanitizeForEditor(value) }}
-            />
-          ) : (
-            <p className="text-xs text-gray-400">
-              Votre signature apparaîtra ici.
-            </p>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }

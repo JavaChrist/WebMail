@@ -18,6 +18,7 @@ import {
 } from "@/lib/mail/apiAuth";
 import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
 import { ensureMailbox, loadServerFolders } from "@/lib/mail/imapFolders";
+import { extractInlineImages } from "@/lib/mail/inlineImages";
 import { fetchMessageSource, isRealMessageId } from "@/lib/mail/messageLocator";
 import { clampHtml } from "@/lib/mail/messageParser";
 import { describeMailError } from "@/lib/mail/netGuard";
@@ -173,8 +174,11 @@ export async function POST(request: Request) {
         : []),
     ];
 
-    const html = typeof body.content === "string" ? body.content : "";
-    const text = htmlToPlainText(html);
+    const written = typeof body.content === "string" ? body.content : "";
+    // « html » : sans version texte ; « text » : sans mise en forme.
+    const html = body.format === "text" ? "" : written;
+    const text = htmlToPlainText(written);
+    const inline = extractInlineImages(html, () => `${randomUUID()}@webmail`);
     const subject =
       typeof body.subject === "string" && body.subject.trim()
         ? body.subject.trim()
@@ -192,9 +196,9 @@ export async function POST(request: Request) {
       to: toHeader(to),
       cc: toHeader(cc),
       subject,
-      text,
-      html,
-      attachments,
+      ...(body.format === "html" ? {} : { text }),
+      ...(html ? { html: inline.html } : {}),
+      attachments: [...attachments, ...inline.images],
       ...thread,
     })
       .compile()
@@ -229,7 +233,7 @@ export async function POST(request: Request) {
         references: thread?.references ?? [],
         snippet: makeSnippet(text),
         contentHtml: clampHtml(html),
-        contentText: "",
+        contentText: html ? "" : text,
         hasAttachments: attachments.length > 0,
         attachments: attachments.map((a, index) => ({
           filename: a.filename,

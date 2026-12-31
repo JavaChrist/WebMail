@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { auth } from "@/config/firebase";
+import { ACCOUNTS_EVENT } from "@/lib/settingsLink";
 import type { MailAccount } from "@/types/mail";
 import {
   getAccountsByUser,
@@ -40,7 +41,11 @@ export function useMailAccounts() {
     const unsubscribe = auth.onAuthStateChanged(() => {
       reload();
     });
-    return () => unsubscribe();
+    window.addEventListener(ACCOUNTS_EVENT, reload);
+    return () => {
+      unsubscribe();
+      window.removeEventListener(ACCOUNTS_EVENT, reload);
+    };
   }, [reload]);
 
   const selectAccount = useCallback(

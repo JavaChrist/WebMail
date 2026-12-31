@@ -120,7 +120,7 @@ export default function AccountsSection({
     <>
       <Card
         title="Vos comptes"
-        description="Adresses, serveurs et signatures. Tous sont relevés en même temps."
+        description="Adresses et serveurs. Tous sont relevés en même temps."
         open
       >
         <button type="button" onClick={() => openModal(null)} className={PRIMARY_BUTTON}>

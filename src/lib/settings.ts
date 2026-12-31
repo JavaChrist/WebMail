@@ -48,6 +48,17 @@ const days: Rule<number[]> = (value) =>
     ? [0, 1, 2, 3, 4, 5, 6].filter((d) => value.includes(d))
     : undefined;
 
+const hexColor: Rule<string> = (value) =>
+  typeof value === "string" && /^(#[0-9a-f]{6})?$/i.test(value) ? value : undefined;
+
+/** Polices présentes sur presque tous les appareils ; "" laisse celle du destinataire. */
+export const FONTS = [
+  "", "Arial", "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Times New Roman",
+  "Courier New",
+] as const;
+/** Tailles en pixels ; 0 laisse celle du destinataire. */
+export const FONT_SIZES = [0, 12, 13, 14, 15, 16, 18, 20, 24, 32] as const;
+
 const hours = Array.from({ length: 25 }, (_, i) => i);
 
 const RULES = {
@@ -68,6 +79,11 @@ const RULES = {
     quoteOriginal: flag,
     attachmentReminder: flag,
     hiddenFolders: texts(500),
+    format: oneOf(["both", "html", "text"] as const),
+    fontFamily: oneOf(FONTS),
+    fontSize: oneOf(FONT_SIZES),
+    fontColor: hexColor,
+    sendDelay: oneOf([0, 5, 10] as const),
   },
   ai: {
     enabled: flag,
@@ -121,6 +137,11 @@ export const DEFAULT_SETTINGS: Settings = {
     quoteOriginal: true,
     attachmentReminder: true,
     hiddenFolders: [],
+    format: "both",
+    fontFamily: "",
+    fontSize: 0,
+    fontColor: "",
+    sendDelay: 0,
   },
   ai: { enabled: true, targetLang: "français" },
   calendar: {
@@ -134,6 +155,21 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   contacts: { nameFormat: "first", maps: "google", autoAdd: false },
 };
+
+/** Style de texte par défaut des messages écrits, en CSS ("" si aucun choix). */
+export function textStyle({
+  fontFamily,
+  fontSize,
+  fontColor,
+}: Pick<Settings["mail"], "fontFamily" | "fontSize" | "fontColor">): string {
+  return [
+    fontFamily && `font-family:'${fontFamily}',sans-serif`,
+    fontSize && `font-size:${fontSize}px`,
+    fontColor && `color:${fontColor}`,
+  ]
+    .filter(Boolean)
+    .join(";");
+}
 
 /**
  * Applique `patch` sur `base` en ne gardant que des valeurs permises : une

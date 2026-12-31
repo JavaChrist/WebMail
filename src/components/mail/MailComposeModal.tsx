@@ -1,31 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Dialog } from "@headlessui/react";
+import { Dialog, Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   ArrowLeft,
   Send,
   Paperclip,
-  Bold,
-  Italic,
-  Underline,
-  List,
-  Link2,
   Trash2,
   FileText,
   Forward,
   Sparkles,
   Loader2,
   Check,
+  LayoutTemplate,
+  Undo2,
 } from "lucide-react";
 import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
+import { useOutbox } from "@/hooks/mail/useOutbox";
+import { useRichText } from "@/hooks/mail/useRichText";
+import { saveSnippet, useSnippets } from "@/hooks/mail/useSnippets";
 import type { ComposeDraft } from "@/types/mail";
 import { apiJson } from "@/lib/mail/apiClient";
 import { addMissingContacts } from "@/lib/contacts";
 import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
+import {
+  currentSignature,
+  placeSignature,
+  replaceWritten,
+  withoutSignature,
+  writtenHtml,
+} from "@/lib/mail/signature";
+import { privateImages, type Snippet } from "@/lib/mail/snippets";
+import { textStyle } from "@/lib/settings";
 import {
   htmlToPlainText,
   isValidEmail,
@@ -33,21 +42,7 @@ import {
   parseAddressList,
   plainTextToHtml,
 } from "@/lib/mail/text";
-
-
-function stripSignature(html: string): string {
-  return html.replace(
-    /(?:<br data-mail-sig-sep="1">)*<div data-mail-sig="1">[\s\S]*<\/div>\s*$/i,
-    ""
-  );
-}
-
-function applySignature(html: string, signature: string): string {
-  const base = stripSignature(html ?? "");
-  if (!signature) return base;
-  return `${base}<br data-mail-sig-sep="1"><br data-mail-sig-sep="1"><div data-mail-sig="1">${sanitizeForEditor(signature)}</div>`;
-}
-
+import RichToolbar from "./RichToolbar";
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -67,13 +62,21 @@ function formatBytes(bytes: number): string {
 }
 
 /** Contenu saisi, hors signature et expéditeur : sert à savoir s'il a changé. */
-function fingerprint(d: ComposeDraft): string {
-  return JSON.stringify([d.to, d.cc, d.bcc, d.subject, stripSignature(d.body)]);
+function fingerprint(d: ComposeDraft, editor: HTMLElement): string {
+  return JSON.stringify([d.to, d.cc, d.bcc, d.subject, withoutSignature(editor)]);
+}
+
+/** Message prêt à partir, avec de quoi le rouvrir. */
+interface Outgoing {
+  draft: ComposeDraft;
+  files: File[];
+  recipients: ReturnType<typeof parseAddressList>;
 }
 
 export default function MailComposeModal() {
   const {
     composeDraft,
+    openCompose,
     updateDraft,
     closeCompose,
     accounts,
@@ -109,10 +112,36 @@ export default function MailComposeModal() {
     setEditorReady(!!node);
   }, []);
 
-  // Initialisation de l'éditeur + insertion/mise à jour de la signature
-  // quand l'expéditeur change. Robuste au timing : on attend que l'éditeur soit
-  // monté ET que les comptes (donc la signature) soient chargés avant d'initialiser
-  // (l'effet est re-déclenché via `editorReady` et `accounts`).
+  const { status, snippets, defaults } = useSnippets();
+  // En cas d'échec de lecture, on écrit sans signature plutôt que d'attendre.
+  const signaturesKnown = status === "ready" || status === "error";
+  const signatures = snippets.filter((x) => x.kind === "signature");
+  const templates = snippets.filter((x) => x.kind === "template");
+  /** Signature affichée ("" : aucune). */
+  const [signatureId, setSignatureId] = useState("");
+
+  const onEdit = useCallback((body: string) => updateDraft({ body }), [updateDraft]);
+  const onError = useCallback((m: string) => showToast(m, "error"), [showToast]);
+  const rich = useRichText(editorRef, onEdit, onError);
+
+  /** Signature par défaut d'une boîte, pour ce type de message. */
+  const defaultSignature = (accountId: string, draft: ComposeDraft): string => {
+    const reply = !!draft.replyToMessageId || draft.body.includes("data-mail-quote");
+    const id = defaults[accountId]?.[reply ? "reply" : "compose"] ?? "";
+    return signatures.some((x) => x.id === id) ? id : "";
+  };
+
+  const showSignature = (id: string) => {
+    const el = editorRef.current;
+    if (!el) return;
+    const signature = signatures.find((x) => x.id === id) ?? null;
+    placeSignature(el, signature, sanitizeForEditor(signature?.html ?? ""));
+    setSignatureId(signature?.id ?? "");
+    updateDraft({ body: el.innerHTML });
+  };
+
+  // Prépare l'éditeur une fois monté et les signatures connues, puis change de
+  // signature avec l'expéditeur, sauf si une autre a été choisie à la main.
   useEffect(() => {
     if (!composeDraft) {
       initedRef.current = false;
@@ -120,42 +149,150 @@ export default function MailComposeModal() {
       return;
     }
     const el = editorRef.current;
-    if (!el) return; // éditeur pas encore monté → re-déclenché par editorReady
+    if (!el) return;
     const acc = composeDraft.accountId;
-    const signature = accounts.find((a) => a.id === acc)?.signature ?? "";
 
     if (!initedRef.current) {
-      if (accounts.length === 0) return; // attendre la signature du compte
+      if (!composeDraft.keepBody && !signaturesKnown) return;
       initedRef.current = true;
       prevAccountRef.current = acc;
-      el.innerHTML = applySignature(sanitizeForEditor(composeDraft.body), signature);
-      const body = el.innerHTML;
-      initialRef.current = fingerprint({ ...composeDraft, body });
+      el.innerHTML = sanitizeForEditor(composeDraft.body);
+      if (composeDraft.keepBody) setSignatureId(currentSignature(el));
+      else showSignature(defaultSignature(acc, composeDraft));
+      // Un envoi annulé n'est enregistré nulle part : fermer doit le garder.
+      initialRef.current = restoredRef.current ? "" : fingerprint(composeDraft, el);
+      restoredRef.current = false;
       setShowCc(!!composeDraft.cc);
       setShowBcc(!!composeDraft.bcc);
-      updateDraft({ body });
+      updateDraft({ body: el.innerHTML });
       return;
     }
-    if (prevAccountRef.current !== acc) {
+    const previous = prevAccountRef.current;
+    if (previous && previous !== acc) {
       prevAccountRef.current = acc;
-      el.innerHTML = applySignature(el.innerHTML, signature);
-      updateDraft({ body: el.innerHTML });
+      if (signatureId === defaultSignature(previous, composeDraft)) {
+        showSignature(defaultSignature(acc, composeDraft));
+      }
     }
-  }, [composeDraft, accounts, editorReady, updateDraft]);
+    // Les fonctions lues ici ne dépendent que des valeurs listées.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [composeDraft, signaturesKnown, editorReady, updateDraft]);
 
-  if (!composeDraft) return null;
+  /** Envoie pour de bon. Lève en cas d'échec. */
+  const post = async ({ draft, files, recipients }: Outgoing) => {
+    const attachments = await Promise.all(
+      files.map(async (f) => ({
+        filename: f.name,
+        contentType: f.type || "application/octet-stream",
+        contentBase64: await fileToBase64(f),
+      }))
+    );
+    const style = mail.format === "text" ? "" : textStyle(mail);
+    await apiJson("/api/mail/send", {
+      accountId: draft.accountId,
+      to: draft.to,
+      cc: draft.cc,
+      bcc: draft.bcc,
+      subject: draft.subject,
+      content: style ? `<div style="${style}">${draft.body}</div>` : draft.body,
+      format: mail.format,
+      replyToMessageId: draft.replyToMessageId,
+      forwardMessageId: draft.forwardMessageId,
+      attachments,
+    });
+    showToast("Message envoyé");
+    if (contacts.autoAdd) {
+      // Le message est parti : un échec ici ne doit pas laisser croire l'inverse.
+      addMissingContacts(recipients).catch((error) =>
+        console.error("Ajout aux contacts échoué:", error)
+      );
+    }
+    if (draft.draftMessageId) await discardDraft(draft.draftMessageId);
+    reloadMessages();
+  };
+
+  /** Message annulé pendant qu'un autre est ouvert : il reviendra après lui. */
+  const [waiting, setWaiting] = useState<Outgoing | null>(null);
+  const restoredRef = useRef(false);
+  const reopen = ({ draft, files }: Outgoing) => {
+    restoredRef.current = true;
+    setFiles(files);
+    openCompose({ ...draft, keepBody: true });
+  };
+  useEffect(() => {
+    if (!waiting || composeDraft) return;
+    setWaiting(null);
+    reopen(waiting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, composeDraft]);
+
+  const outbox = useOutbox<Outgoing>(async (job, unmounted) => {
+    try {
+      await post(job);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Erreur lors de l'envoi";
+      if (!unmounted()) {
+        showToast(`Message non envoyé : ${reason}`, "error");
+        setWaiting(job);
+        return;
+      }
+      // La page du courrier est fermée : le message est gardé en brouillon.
+      const kept = await saveDraft(job.draft);
+      window.alert(
+        `« ${job.draft.subject || "(sans objet)"} » n'a pas pu être envoyé : ${reason}.` +
+          (kept ? " Il est dans vos brouillons." : "")
+      );
+    }
+  });
+
+  const undoSend = () => {
+    const job = outbox.cancel();
+    if (!job) return;
+    if (composeDraft) {
+      showToast("Envoi annulé : le message se rouvrira après celui-ci");
+    }
+    setWaiting(job);
+  };
+
+  const outboxBar = (outbox.left !== null || outbox.sending) && (
+    <div
+      role="status"
+      className="fixed inset-x-3 bottom-[84px] z-[115] mx-auto flex min-h-[52px] max-w-[420px] items-center gap-2 rounded-xl bg-rail py-1.5 pl-4 pr-2 text-sm text-white shadow-2xl md:bottom-5"
+    >
+      <span className="flex-1">
+        {outbox.left !== null ? `Envoi dans ${outbox.left} s` : "Envoi…"}
+      </span>
+      {outbox.left !== null && (
+        <>
+          <button
+            type="button"
+            onClick={outbox.sendNow}
+            className="min-h-[40px] rounded-lg px-3 hover:bg-rail-active"
+          >
+            Envoyer maintenant
+          </button>
+          <button
+            type="button"
+            onClick={undoSend}
+            className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3 font-semibold text-gray-900 hover:bg-gray-200"
+          >
+            <Undo2 size={16} />
+            Annuler
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  if (!composeDraft) return outboxBar || null;
 
   const inputClass =
     "min-h-[44px] min-w-0 flex-1 bg-transparent text-sm text-ink placeholder-muted outline-none";
 
-  const exec = (command: string, value?: string) => {
-    document.execCommand(command, false, value);
-    editorRef.current?.focus();
-    if (editorRef.current) updateDraft({ body: editorRef.current.innerHTML });
-  };
-
-  const isDirty =
-    files.length > 0 || fingerprint(composeDraft) !== initialRef.current;
+  const isDirty = () =>
+    files.length > 0 ||
+    (!!editorRef.current &&
+      fingerprint(composeDraft, editorRef.current) !== initialRef.current);
 
   const reset = () => {
     setFiles([]);
@@ -184,12 +321,12 @@ export default function MailComposeModal() {
   /** Fermer (croix, Échap, clic à côté) ne perd jamais un texte commencé. */
   const handleClose = () => {
     if (sending || savingDraft) return;
-    if (isDirty) storeDraft();
+    if (isDirty()) storeDraft();
     else reset();
   };
 
   const handleDiscard = () => {
-    if (isDirty && !window.confirm("Abandonner ce message sans l'enregistrer ?")) return;
+    if (isDirty() && !window.confirm("Abandonner ce message sans l'enregistrer ?")) return;
     reset();
   };
 
@@ -236,39 +373,25 @@ export default function MailComposeModal() {
     ) {
       return;
     }
+    if (
+      mail.format !== "text" &&
+      privateImages(editorRef.current?.innerHTML ?? "").length &&
+      !window.confirm(
+        "Une image du message (souvent dans la signature) ne s'affichera pas chez vos destinataires. Envoyer quand même ?"
+      )
+    ) {
+      return;
+    }
+    const job: Outgoing = { draft: composeDraft, files, recipients };
+    if (mail.sendDelay) {
+      reset();
+      outbox.schedule(job, mail.sendDelay);
+      return;
+    }
     setSending(true);
     try {
-      const attachments = await Promise.all(
-        files.map(async (f) => ({
-          filename: f.name,
-          contentType: f.type || "application/octet-stream",
-          contentBase64: await fileToBase64(f),
-        }))
-      );
-
-      await apiJson("/api/mail/send", {
-        accountId: composeDraft.accountId,
-        to: composeDraft.to,
-        cc: composeDraft.cc,
-        bcc: composeDraft.bcc,
-        subject: composeDraft.subject,
-        content: composeDraft.body,
-        replyToMessageId: composeDraft.replyToMessageId,
-        forwardMessageId: composeDraft.forwardMessageId,
-        attachments,
-      });
+      await post(job);
       reset();
-      showToast("Message envoyé");
-      if (composeDraft.draftMessageId) {
-        await discardDraft(composeDraft.draftMessageId);
-      }
-      reloadMessages();
-      if (contacts.autoAdd) {
-        // Le message est parti : un échec ici ne doit pas laisser croire l'inverse.
-        addMissingContacts(recipients).catch((error) =>
-          console.error("Ajout aux contacts échoué:", error)
-        );
-      }
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Erreur lors de l'envoi",
@@ -279,11 +402,40 @@ export default function MailComposeModal() {
     }
   };
 
+  const insertTemplate = (template: Snippet) => {
+    // Une fois le menu fermé : il rend d'abord le curseur à son bouton.
+    setTimeout(() => rich.exec("insertHTML", sanitizeForEditor(template.html)), 50);
+    if (!composeDraft.subject && template.subject) {
+      updateDraft({ subject: template.subject });
+    }
+  };
+
+  const saveAsTemplate = async () => {
+    const el = editorRef.current;
+    if (!el || !htmlToPlainText(writtenHtml(el))) {
+      return showToast("Écrivez d'abord le texte du modèle", "error");
+    }
+    const name = window.prompt("Nom du modèle :", composeDraft.subject)?.trim();
+    if (!name) return;
+    try {
+      await saveSnippet({
+        kind: "template",
+        name,
+        html: writtenHtml(el),
+        subject: composeDraft.subject,
+        position: "below",
+        data: null,
+      });
+      showToast("Modèle enregistré");
+    } catch (error) {
+      onError(error instanceof Error ? error.message : "Modèle non enregistré");
+    }
+  };
+
   const runAiAction = async (action: "translate" | "correct" | "rephrase") => {
     const el = editorRef.current;
     if (!el) return;
-    const userHtml = stripSignature(el.innerHTML);
-    const text = htmlToPlainText(userHtml);
+    const text = htmlToPlainText(writtenHtml(el));
     if (!text) {
       showToast("Aucun texte à traiter", "error");
       return;
@@ -310,10 +462,7 @@ export default function MailComposeModal() {
   const applyAiResult = () => {
     const el = editorRef.current;
     if (!el || aiResult == null) return;
-    const full = el.innerHTML;
-    const userHtml = stripSignature(full);
-    const sigHtml = full.slice(userHtml.length);
-    el.innerHTML = plainTextToHtml(aiResult) + sigHtml;
+    replaceWritten(el, plainTextToHtml(aiResult));
     updateDraft({ body: el.innerHTML });
     setAiResult(null);
   };
@@ -340,18 +489,6 @@ export default function MailComposeModal() {
       spellCheck={false}
       className={inputClass}
     />
-  );
-
-  const tool = (title: string, icon: React.ReactNode, onClick: () => void) => (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      onClick={onClick}
-      className={toolbarBtn}
-    >
-      {icon}
-    </button>
   );
 
   const attachment = (
@@ -494,22 +631,7 @@ export default function MailComposeModal() {
                 />
               )}
 
-              <div
-                role="toolbar"
-                aria-label="Mise en forme"
-                className="sticky top-0 z-10 flex flex-none items-center gap-0.5 overflow-x-auto border-b bg-surface px-2 py-1 sm:px-4"
-              >
-                {tool("Gras", <Bold size={17} />, () => exec("bold"))}
-                {tool("Italique", <Italic size={17} />, () => exec("italic"))}
-                {tool("Souligné", <Underline size={17} />, () => exec("underline"))}
-                {tool("Liste à puces", <List size={17} />, () =>
-                  exec("insertUnorderedList")
-                )}
-                {tool("Insérer un lien", <Link2 size={17} />, () => {
-                  const url = window.prompt("URL du lien :", "https://");
-                  if (url) exec("createLink", url);
-                })}
-                <span className="mx-1 h-5 w-px flex-none bg-line" />
+              <RichToolbar rich={rich} formatting={mail.format !== "text"}>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -528,7 +650,59 @@ export default function MailComposeModal() {
                     e.target.value = "";
                   }}
                 />
-              </div>
+                <Menu>
+                  <MenuButton className="flex h-9 flex-none items-center gap-2 rounded-lg px-2.5 text-sm hover:bg-subtle">
+                    <LayoutTemplate size={17} />
+                    Modèles
+                  </MenuButton>
+                  <MenuItems
+                    modal={false}
+                    anchor={{ to: "bottom start", gap: 4, padding: 12 }}
+                    className="z-[120] w-[290px] rounded-xl border bg-surface p-1.5 text-sm text-ink shadow-xl outline-none"
+                  >
+                    {templates.map((t) => (
+                      <MenuItem key={t.id}>
+                        <button
+                          type="button"
+                          onClick={() => insertTemplate(t)}
+                          className="block min-h-[42px] w-full truncate rounded-lg px-3 text-left data-[focus]:bg-subtle"
+                        >
+                          {t.name}
+                        </button>
+                      </MenuItem>
+                    ))}
+                    {!templates.length && (
+                      <p className="px-3 py-2 text-muted">Aucun modèle pour le moment.</p>
+                    )}
+                    <MenuItem>
+                      <button
+                        type="button"
+                        onClick={saveAsTemplate}
+                        className="block min-h-[42px] w-full rounded-lg px-3 text-left font-medium text-accent-text data-[focus]:bg-subtle"
+                      >
+                        Enregistrer ce texte comme modèle
+                      </button>
+                    </MenuItem>
+                  </MenuItems>
+                </Menu>
+                <select
+                  aria-label="Signature"
+                  title="Signature"
+                  value={signatures.some((x) => x.id === signatureId) ? signatureId : ""}
+                  onChange={(e) => showSignature(e.target.value)}
+                  className="h-9 max-w-[190px] flex-none rounded-lg bg-transparent px-1.5 text-sm hover:bg-subtle [&>option]:bg-surface"
+                >
+                  <option value="">Sans signature</option>
+                  {signatures.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+                {mail.format === "text" && (
+                  <span className="flex-none px-2 text-[13px] text-muted">Texte brut</span>
+                )}
+              </RichToolbar>
 
               {(files.length > 0 || forwarded.length > 0) && (
                 <div className="flex max-w-[620px] flex-col gap-1.5 px-4 pt-4 sm:px-6">
@@ -572,7 +746,14 @@ export default function MailComposeModal() {
                 lang="fr"
                 suppressContentEditableWarning
                 onInput={(e) => updateDraft({ body: e.currentTarget.innerHTML })}
-                className="min-h-[240px] w-full flex-1 px-4 py-5 text-[15px] leading-relaxed outline-none sm:px-6"
+                {...rich.editorProps}
+                style={{
+                  fontFamily: mail.fontFamily || undefined,
+                  fontSize: mail.fontSize || undefined,
+                  color: mail.fontColor || undefined,
+                }}
+                // Fond blanc dans tous les thèmes : ce que verra le destinataire.
+                className="rich-text min-h-[240px] w-full flex-1 bg-white px-4 py-5 text-[15px] leading-relaxed text-gray-900 outline-none sm:px-6"
               />
             </div>
 
@@ -629,6 +810,7 @@ export default function MailComposeModal() {
           </div>
         </Dialog.Panel>
       </div>
+      {outboxBar}
     </Dialog>
   );
 }

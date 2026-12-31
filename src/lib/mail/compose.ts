@@ -112,7 +112,12 @@ export function buildReply(
     accountId: message.accountId,
     ...(forward ? { to: "", cc: "" } : replyRecipients(message, mode as "reply" | "replyAll", mailboxes)),
     subject: prefixSubject(message.subject, forward),
-    body: forward || quoteOriginal ? `<br><br>${header}<br><br>${content}` : "",
+    // Le repère sépare le texte écrit du message repris : la signature peut
+    // ainsi se placer au-dessus, et l'assistant ne touche qu'au texte écrit.
+    body:
+      forward || quoteOriginal
+        ? `<br><br><div data-mail-quote="1" style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111827">${header}<br><br>${content}</div>`
+        : "",
     ...(forward
       ? files.length
         ? { forwardMessageId: message.id, forwardAttachments: files }
@@ -136,6 +141,7 @@ export function buildFromDraft(message: MailMessage): ComposePrefill {
     subject: message.subject,
     body: sanitizeForEditor(message.contentHtml ?? ""),
     draftMessageId: message.id,
+    keepBody: true,
     replyToMessageId: message.replyToMessageId ?? undefined,
     ...(source ? { forwardMessageId: source, forwardAttachments: files } : {}),
   };

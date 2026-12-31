@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { PenLine } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
+import { openSettings } from "@/lib/settingsLink";
 import { useMail } from "@/context/MailContext";
 import type { MailFolderNode } from "@/types/mail";
 import { FOLDER_ICONS } from "@/lib/mail/constants";
@@ -172,9 +172,9 @@ export default function MailSidebar({
         {accounts.length === 0 && (
           <div className="p-4 text-center text-sm opacity-60">
             <p>Aucun compte configuré.</p>
-            <Link href="/settings?section=comptes" className="text-accent-text hover:underline">
+            <button type="button" onClick={() => openSettings("comptes")} className="text-accent-text hover:underline">
               Ajouter un compte
-            </Link>
+            </button>
           </div>
         )}
 
