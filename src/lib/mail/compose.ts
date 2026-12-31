@@ -36,25 +36,50 @@ function uniqueAddresses(list: MailAddress[], exclude: Set<string>) {
 
 const join = (list: MailAddress[]) => list.map(addressLabel).join(", ");
 
-/** Destinataires d'une réponse. `self` : adresses de l'utilisateur. */
+/** Boîte de l'utilisateur. */
+export interface OwnMailbox {
+  id: string;
+  email: string;
+}
+
+const keyOf = (email: string) => email.trim().toLowerCase();
+
+/**
+ * Destinataires d'une réponse. Seule l'adresse de la boîte qui contient le
+ * message compte comme « moi » : l'utilisateur peut s'écrire d'une boîte à l'autre.
+ */
 export function replyRecipients(
   message: MailMessage,
   mode: "reply" | "replyAll",
-  self: string[]
+  mailboxes: OwnMailbox[]
 ): { to: string; cc: string } {
-  const own = new Set(self.map((e) => e.trim().toLowerCase()));
-  // Répondre à un message qu'on a soi-même envoyé : on écrit à ses destinataires.
-  const isMine = own.has(message.from.email.trim().toLowerCase());
-  const sender = isMine
+  const all = new Set(mailboxes.map((m) => keyOf(m.email)));
+  const me = new Set(
+    mailboxes.filter((m) => m.id === message.accountId).map((m) => keyOf(m.email))
+  );
+  const replyTo = message.replyTo ?? [];
+  const isMine = me.has(keyOf(message.from.email));
+  // Formulaire de contact : envoyé par ma propre adresse, réponse attendue ailleurs.
+  const elsewhere = replyTo.some((a) => a.email && !all.has(keyOf(a.email)));
+  // Message que j'ai envoyé : on écrit de nouveau à ses destinataires.
+  const toRecipients = isMine && !elsewhere;
+  const sender = toRecipients
     ? message.to
-    : message.replyTo?.length
-    ? message.replyTo
+    : replyTo.length
+    ? replyTo
     : [message.from];
   if (mode === "reply") {
     return { to: join(uniqueAddresses(sender, new Set())), cc: "" };
   }
-  const to = uniqueAddresses([...sender, ...message.to], own);
-  const taken = new Set([...own, ...to.map((a) => a.email.trim().toLowerCase())]);
+  // Mes autres boîtes ne sont mises en copie que si elles sont l'interlocuteur.
+  const main = uniqueAddresses(sender, me);
+  const others = uniqueAddresses(
+    message.to,
+    new Set([...all, ...main.map((a) => keyOf(a.email))])
+  );
+  const found = [...main, ...others];
+  const to = found.length ? found : uniqueAddresses(sender, new Set());
+  const taken = new Set([...all, ...to.map((a) => keyOf(a.email))]);
   return { to: join(to), cc: join(uniqueAddresses(message.cc ?? [], taken)) };
 }
 
@@ -62,7 +87,7 @@ export function replyRecipients(
 export function buildReply(
   message: MailMessage,
   mode: ReplyMode,
-  self: string[]
+  mailboxes: OwnMailbox[]
 ): ComposePrefill {
   const forward = mode === "forward";
   const date = format(message.timestamp, "d MMMM yyyy 'à' HH:mm", { locale: fr });
@@ -83,7 +108,7 @@ export function buildReply(
   const files = (message.attachments ?? []).filter((a) => !a.inline);
   return {
     accountId: message.accountId,
-    ...(forward ? { to: "", cc: "" } : replyRecipients(message, mode as "reply" | "replyAll", self)),
+    ...(forward ? { to: "", cc: "" } : replyRecipients(message, mode as "reply" | "replyAll", mailboxes)),
     subject: prefixSubject(message.subject, forward),
     body: `<br><br>${header}<br><br>${content}`,
     ...(forward
