@@ -125,15 +125,15 @@ export default function EventModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-800 p-4 md:p-6 rounded-lg w-full max-w-md">
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
+      <div className="bg-surface text-ink p-4 md:p-6 rounded-lg w-full max-w-md">
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-lg md:text-xl font-bold text-white">
+          <h2 className="text-lg md:text-xl font-bold">
             {selectedEvent ? "Modifier le rendez-vous" : "Nouveau rendez-vous"}
           </h2>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-300"
+            className="text-muted hover:text-ink"
           >
             <X size={24} />
           </button>
@@ -141,33 +141,33 @@ export default function EventModal({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-muted mb-1">
               Titre
             </label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3 py-2 bg-gray-700 text-white rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="w-full px-3 py-2 bg-subtle text-ink rounded-md focus:ring-2 focus:ring-accent-text focus:outline-none"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-muted mb-1">
               Description
             </label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-2 bg-gray-700 text-white rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="w-full px-3 py-2 bg-subtle text-ink rounded-md focus:ring-2 focus:ring-accent-text focus:outline-none"
               rows={3}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-muted mb-1">
                 Date et heure de début
               </label>
               <div className="relative">
@@ -175,17 +175,17 @@ export default function EventModal({
                   type="datetime-local"
                   value={format(start, "yyyy-MM-dd'T'HH:mm")}
                   onChange={(e) => readDate(e.target.value, changeStart)}
-                  className="w-full px-3 py-2 bg-gray-700 text-white rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none opacity-0 absolute inset-0 cursor-pointer"
+                  className="w-full px-3 py-2 bg-subtle text-ink rounded-md focus:ring-2 focus:ring-accent-text focus:outline-none opacity-0 absolute inset-0 cursor-pointer"
                   required
                 />
-                <div className="px-3 py-2 bg-gray-700 text-white rounded-md flex items-center justify-between">
+                <div className="px-3 py-2 bg-subtle text-ink rounded-md flex items-center justify-between">
                   <span>{format(start, "dd/MM HH:mm")}</span>
-                  <Calendar size={18} className="text-gray-400" />
+                  <Calendar size={18} className="text-muted" />
                 </div>
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-muted mb-1">
                 Date et heure de fin
               </label>
               <div className="relative">
@@ -193,12 +193,12 @@ export default function EventModal({
                   type="datetime-local"
                   value={format(end, "yyyy-MM-dd'T'HH:mm")}
                   onChange={(e) => readDate(e.target.value, setEnd)}
-                  className="w-full px-3 py-2 bg-gray-700 text-white rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none opacity-0 absolute inset-0 cursor-pointer"
+                  className="w-full px-3 py-2 bg-subtle text-ink rounded-md focus:ring-2 focus:ring-accent-text focus:outline-none opacity-0 absolute inset-0 cursor-pointer"
                   required
                 />
-                <div className="px-3 py-2 bg-gray-700 text-white rounded-md flex items-center justify-between">
+                <div className="px-3 py-2 bg-subtle text-ink rounded-md flex items-center justify-between">
                   <span>{format(end, "dd/MM HH:mm")}</span>
-                  <Calendar size={18} className="text-gray-400" />
+                  <Calendar size={18} className="text-muted" />
                 </div>
               </div>
             </div>
@@ -209,7 +209,7 @@ export default function EventModal({
           )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-muted mb-2">
               Catégorie
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -221,8 +221,8 @@ export default function EventModal({
                     onClick={() => setCategory(key as typeof category)}
                     className={`p-2 sm:p-3 rounded-lg flex items-center gap-2 transition-colors ${
                       category === key
-                        ? "bg-blue-600 hover:bg-blue-700"
-                        : "bg-gray-700 hover:bg-gray-600"
+                        ? "bg-accent hover:bg-accent-strong text-white"
+                        : "bg-subtle hover:bg-line"
                     }`}
                   >
                     <Icon size={18} className="sm:w-5 sm:h-5" />
@@ -234,7 +234,7 @@ export default function EventModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-muted mb-2">
               Priorité
             </label>
             <div className="flex flex-wrap gap-2">
@@ -246,8 +246,8 @@ export default function EventModal({
                     onClick={() => setPriority(key as typeof priority)}
                     className={`flex-1 p-2 sm:p-3 rounded-lg flex items-center justify-center gap-2 transition-colors ${
                       priority === key
-                        ? `${color} hover:opacity-90`
-                        : "bg-gray-700 hover:bg-gray-600"
+                        ? `${color} text-white hover:opacity-90`
+                        : "bg-subtle hover:bg-line"
                     }`}
                   >
                     <Icon size={18} className="sm:w-5 sm:h-5" />
@@ -271,14 +271,14 @@ export default function EventModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
+              className="px-4 py-2 text-sm font-medium text-ink bg-subtle hover:bg-line rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-line"
             >
               Annuler
             </button>
             <button
               type="submit"
               disabled={invalidRange}
-              className="disabled:opacity-50 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+              className="disabled:opacity-50 px-4 py-2 text-sm font-medium text-white bg-accent hover:bg-accent-strong rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-accent-text"
             >
               {selectedEvent ? "Mettre à jour" : "Créer"}
             </button>
@@ -286,18 +286,18 @@ export default function EventModal({
         </form>
 
         {showDeleteConfirm && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-gray-800 p-4 md:p-6 rounded-lg w-full max-w-md">
-              <h3 className="text-lg md:text-xl font-bold text-white mb-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
+            <div className="bg-surface text-ink p-4 md:p-6 rounded-lg w-full max-w-md">
+              <h3 className="text-lg md:text-xl font-bold mb-4">
                 Confirmer la suppression
               </h3>
-              <p className="text-gray-300 mb-6">
+              <p className="text-muted mb-6">
                 Êtes-vous sûr de vouloir supprimer cet événement ?
               </p>
               <div className="flex flex-col sm:flex-row gap-4 justify-end">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}
-                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
+                  className="px-4 py-2 text-sm font-medium text-ink bg-subtle hover:bg-line rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-line"
                 >
                   Annuler
                 </button>

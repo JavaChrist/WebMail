@@ -5,11 +5,6 @@ import {
   Paperclip,
   RefreshCw,
   Inbox,
-  Check,
-  List,
-  PanelRight,
-  PanelBottom,
-  LayoutPanelTop,
   Star,
   Mail,
   MailOpen,
@@ -22,74 +17,82 @@ import {
   Code,
   Ban,
 } from "lucide-react";
-import { format, isToday, formatDistanceToNow } from "date-fns";
+import { format, isThisWeek, isToday, isYesterday } from "date-fns";
 import { fr } from "date-fns/locale";
-import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
 import { readStyle } from "./readStyle";
 import type { MailMessage } from "@/types/mail";
+import Checkbox from "./Checkbox";
 import MailActionBar from "./MailActionBar";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
-import { buildReply, type ReplyMode } from "@/lib/mail/compose";
+import type { ReplyMode } from "@/lib/mail/compose";
 import { downloadEml, printMessage } from "@/lib/mail/messageExport";
 
 function formatDate(date: Date): string {
   if (isToday(date)) return format(date, "HH:mm", { locale: fr });
+  if (isYesterday(date)) return "Hier";
+  if (isThisWeek(date, { weekStartsOn: 1 })) return format(date, "EEE", { locale: fr });
   return format(date, "d MMM", { locale: fr });
 }
 
+const FILTERS = [
+  { id: "all", label: "Tous", test: () => true },
+  { id: "unread", label: "Non lus", test: (m: MailMessage) => !m.read },
+  { id: "starred", label: "Favoris", test: (m: MailMessage) => m.starred },
+  { id: "files", label: "Pièces jointes", test: (m: MailMessage) => m.hasAttachments },
+] as const;
+type FilterId = (typeof FILTERS)[number]["id"];
+
+const MULTI_HINT = "Sélectionnez un message";
+const SINGLE_HINT = "Sélectionnez un seul message";
+
 export default function MailMessageList() {
-  const { isDarkMode } = useTheme();
   const {
     messages,
     messagesLoading,
     hasMoreMessages,
     loadMoreMessages,
-    accounts,
     selectedMessage,
     openMessage,
     setStarred,
     folders,
     selectedFolderId,
-    syncing,
-    syncAccounts,
-    activeAccount,
+    unreadCounts,
     archiveMessage,
     trashMessage,
     spamMessage,
     moveToFolder,
-    openCompose,
+    openReply,
     showToast,
-    viewMode,
-    setViewMode,
     markRead,
     openDraft,
     blockSender,
   } = useMail();
 
+  const [filter, setFilter] = useState<FilterId>("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [loadingMore, setLoadingMore] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
-
-  // Une sélection ne doit pas survivre au changement de dossier.
-  useEffect(() => setChecked(new Set()), [selectedFolderId]);
-  const [layoutOpen, setLayoutOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sourceMsg, setSourceMsg] = useState<MailMessage | null>(null);
   const [blockTarget, setBlockTarget] = useState<MailMessage | null>(null);
   const moreAnchorRef = useRef<HTMLElement | null>(null);
+  const moveAnchorRef = useRef<HTMLElement | null>(null);
 
-  const layoutOptions = [
-    { mode: "list" as const, label: "Liste seule", icon: List },
-    { mode: "right" as const, label: "Aperçu à droite", icon: PanelRight },
-    { mode: "bottom" as const, label: "Aperçu en bas", icon: PanelBottom },
-  ];
-  const LayoutIcon =
-    layoutOptions.find((o) => o.mode === viewMode)?.icon ?? LayoutPanelTop;
+  // Une sélection ne doit pas survivre au changement de dossier ou de filtre.
+  useEffect(() => setChecked(new Set()), [selectedFolderId, filter]);
+  useEffect(() => setFilter("all"), [selectedFolderId]);
 
   const currentFolder = folders.find((f) => f.id === selectedFolderId);
+  const unread = (selectedFolderId && unreadCounts[selectedFolderId]) || 0;
+
+  const visible = useMemo(() => {
+    const { test } = FILTERS.find((f) => f.id === filter)!;
+    // Le message ouvert reste en place même s'il vient de quitter le filtre.
+    return messages.filter((m) => test(m) || m.id === selectedMessage?.id);
+  }, [messages, filter, selectedMessage?.id]);
 
   const toggleCheck = (id: string) =>
     setChecked((prev) => {
@@ -99,44 +102,23 @@ export default function MailMessageList() {
       return next;
     });
 
-  const allChecked = messages.length > 0 && checked.size === messages.length;
+  const targets = visible.filter((m) => checked.has(m.id));
+  const single = targets.length === 1 ? targets[0] : null;
+  const allChecked = visible.length > 0 && targets.length === visible.length;
   const toggleAll = () =>
-    setChecked(allChecked ? new Set() : new Set(messages.map((m) => m.id)));
-
-  // Cible des actions : cases cochées, sinon message ouvert
-  const targets = useMemo<MailMessage[]>(() => {
-    if (checked.size > 0) return messages.filter((m) => checked.has(m.id));
-    if (selectedMessage) return [selectedMessage];
-    return [];
-  }, [checked, messages, selectedMessage]);
+    setChecked(allChecked ? new Set() : new Set(visible.map((m) => m.id)));
 
   const runOnTargets = async (fn: (list: MailMessage[]) => Promise<void>) => {
     setChecked(new Set());
     await fn(targets);
   };
 
-  // Cible UNIQUE = exactement une cible (un seul coché, ou le message ouvert
-  // si rien n'est coché). `targets` vaut déjà [selectedMessage] dans ce 2e cas.
-  const single: MailMessage | null =
-    targets.length === 1 ? targets[0] : null;
-
-  const multiHint = "Sélectionnez ou ouvrez un message";
-  const monoHint = "Sélectionnez ou ouvrez un seul message";
-
   const toggleStars = (list: MailMessage[]) =>
     setStarred(list, !list.every((m) => m.starred));
 
   const reply = (mode: ReplyMode) => {
-    if (single) openCompose(buildReply(single, mode, accounts));
+    if (single) openReply(single, mode);
   };
-
-  const handleDragStart = (e: React.DragEvent, message: MailMessage) => {
-    e.dataTransfer.setData("text/messageId", message.id);
-  };
-
-  const lastSync = activeAccount?.lastSyncAt
-    ? formatDistanceToNow(activeAccount.lastSyncAt, { locale: fr, addSuffix: true })
-    : null;
 
   /** Dans Envoyés et Brouillons, c'est le destinataire qui est utile. */
   const senderLabel = (m: MailMessage) => {
@@ -147,387 +129,235 @@ export default function MailMessageList() {
     return outgoing ? `À : ${label}` : label;
   };
 
-  const moveTargets = folders.filter((f) => f.id !== selectedFolderId);
+  const quickAction = (
+    title: string,
+    icon: React.ReactNode,
+    onClick: () => void,
+    extra = ""
+  ) => (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`rounded-md p-1.5 hover:bg-line ${extra}`}
+    >
+      {icon}
+    </button>
+  );
 
   return (
-    <div
-      className={`flex flex-col h-full border-r ${
-        isDarkMode
-          ? "bg-gray-900 border-gray-800 text-gray-100"
-          : "bg-white border-gray-200 text-gray-900"
-      }`}
-    >
-      <div className="relative">
-        <MailActionBar
-          hasTarget={targets.length > 0}
-          hasSingle={!!single}
-          flagged={single?.starred}
-          onAssistant={() =>
-            showToast(
-              "Assistant IA disponible à l'ouverture d'un message (Traduire) et dans la rédaction (Corriger/Reformuler/Traduire)"
-            )
-          }
-          onDelete={() => runOnTargets(trashMessage)}
-          onArchive={() => runOnTargets(archiveMessage)}
-          onSpam={() => runOnTargets(spamMessage)}
-          onReply={() => reply("reply")}
-          onReplyAll={() => reply("replyAll")}
-          onForward={() => reply("forward")}
-          onFlag={() => runOnTargets(toggleStars)}
-          onMove={() => setMoveOpen((v) => !v)}
-          onMore={(e) => {
-            moreAnchorRef.current = e.currentTarget;
-            setMoreOpen(true);
-          }}
-          selectedCount={checked.size}
-        />
-        {moveOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-10"
-              onClick={() => setMoveOpen(false)}
-            />
-            <div
-              className={`absolute z-20 right-2 top-12 w-56 max-h-72 overflow-y-auto rounded-lg shadow-lg border ${
-                isDarkMode
-                  ? "bg-gray-800 border-gray-700"
-                  : "bg-white border-gray-200"
-              }`}
-            >
-              <div className="px-3 py-2 text-xs font-semibold opacity-60">
-                Déplacer vers…
-              </div>
-              {moveTargets.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={async () => {
-                    setMoveOpen(false);
-                    if (targets.length === 0) {
-                      showToast("Sélectionnez un message", "error");
-                    } else {
-                      await runOnTargets((list) => moveToFolder(list, f.id));
-                    }
-                  }}
-                  className={`w-full text-left px-3 py-2 text-sm ${
-                    isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-100"
-                  }`}
-                >
-                  {f.name}
-                </button>
-              ))}
-            </div>
-          </>
+    <div className="flex h-full min-h-0 flex-col bg-surface text-ink">
+      <div className="flex flex-none flex-col gap-3 border-b px-4 pb-3 pt-4">
+        <div className="flex items-center gap-3">
+          <Checkbox
+            checked={allChecked}
+            label={allChecked ? "Tout désélectionner" : "Tout sélectionner"}
+            onToggle={toggleAll}
+          />
+          <h2 className="truncate font-title text-[1.3rem] font-semibold leading-tight">
+            {currentFolder?.name ?? "Messages"}
+          </h2>
+          {unread > 0 && (
+            <span className="flex-none text-[13px] text-muted">
+              {unread} non lu{unread > 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
+
+        {targets.length > 0 ? (
+          <MailActionBar
+            hasTarget
+            hasSingle={!!single}
+            flagged={single?.starred}
+            selectedCount={targets.length}
+            onDelete={() => runOnTargets(trashMessage)}
+            onArchive={() => runOnTargets(archiveMessage)}
+            onSpam={() => runOnTargets(spamMessage)}
+            onReply={() => reply("reply")}
+            onReplyAll={() => reply("replyAll")}
+            onForward={() => reply("forward")}
+            onFlag={() => runOnTargets(toggleStars)}
+            onMove={(e) => {
+              moveAnchorRef.current = e.currentTarget;
+              setMoveOpen(true);
+            }}
+            onMore={(e) => {
+              moreAnchorRef.current = e.currentTarget;
+              setMoreOpen(true);
+            }}
+          />
+        ) : (
+          <div role="group" aria-label="Filtrer" className="flex flex-wrap gap-1.5">
+            {FILTERS.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={filter === id}
+                onClick={() => setFilter(id)}
+                className={`min-h-[34px] rounded-full border px-3 text-[13px] font-medium ${
+                  filter === id
+                    ? "border-ink bg-ink text-surface"
+                    : "hover:bg-subtle"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
-      {/* Titre du dossier + nombre de messages */}
-      <div
-        className={`flex items-center justify-between px-4 py-2.5 border-b flex-shrink-0 ${
-          isDarkMode ? "border-gray-800" : "border-gray-200"
-        }`}
-      >
-        <div className="min-w-0">
-          <h2 className="font-semibold text-lg truncate leading-tight">
-            {currentFolder?.name ?? "Messages"}
-          </h2>
-          <p className="text-xs opacity-60">
-            {messages.length}
-            {hasMoreMessages ? "+" : ""} message(s)
-          </p>
-        </div>
-        <div className="flex items-center gap-1">
-          {/* Sélecteur de disposition */}
-          <div className="relative">
-            <button
-              type="button"
-              title="Disposition de l'aperçu"
-              onClick={() => setLayoutOpen((v) => !v)}
-              className={`p-2 rounded-lg ${
-                isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100"
-              }`}
-            >
-              <LayoutIcon size={18} />
-            </button>
-            {layoutOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setLayoutOpen(false)}
-                />
-                <div
-                  className={`absolute z-20 right-0 top-11 w-52 rounded-lg shadow-lg border py-1 ${
-                    isDarkMode
-                      ? "bg-gray-800 border-gray-700"
-                      : "bg-white border-gray-200"
-                  }`}
-                >
-                  <div className="px-3 py-1.5 text-xs font-semibold opacity-60">
-                    Disposition
-                  </div>
-                  {layoutOptions.map((opt) => {
-                    const OptIcon = opt.icon;
-                    const active = opt.mode === viewMode;
-                    return (
-                      <button
-                        key={opt.mode}
-                        type="button"
-                        onClick={() => {
-                          setViewMode(opt.mode);
-                          setLayoutOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-sm ${
-                          active
-                            ? isDarkMode
-                              ? "bg-blue-500/15 text-blue-300"
-                              : "bg-blue-50 text-blue-700"
-                            : isDarkMode
-                            ? "hover:bg-gray-700"
-                            : "hover:bg-gray-100"
-                        }`}
-                      >
-                        <OptIcon size={16} />
-                        <span className="flex-1 text-left">{opt.label}</span>
-                        {active && <Check size={14} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* En-tête de colonnes léger */}
-      <div
-        className={`flex items-center gap-3 px-4 py-1.5 border-b text-xs flex-shrink-0 ${
-          isDarkMode ? "border-gray-800 text-gray-500" : "border-gray-200 text-gray-400"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={toggleAll}
-          className={`flex-shrink-0 w-4 h-4 rounded border flex items-center justify-center ${
-            allChecked
-              ? "bg-blue-600 border-blue-600 text-white"
-              : isDarkMode
-              ? "border-gray-600"
-              : "border-gray-300"
-          }`}
-        >
-          {allChecked && <Check size={12} />}
-        </button>
-        <span className="flex-1">Expéditeur / Objet</span>
-        <span>Date</span>
-      </div>
-
-      <div className="flex-1 overflow-y-auto min-h-0">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-20 md:pb-0">
         {messagesLoading ? (
-          <div className="flex items-center justify-center h-32 opacity-60">
+          <div className="flex h-32 items-center justify-center text-muted">
             <RefreshCw size={20} className="animate-spin" />
           </div>
-        ) : messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full gap-2 opacity-50">
-            <Inbox size={32} />
-            <p className="text-sm">Aucun message</p>
+        ) : visible.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-12 text-muted">
+            <Inbox size={32} strokeWidth={1.5} />
+            <p className="text-sm">
+              {filter === "all" ? "Aucun message" : "Aucun message pour ce filtre"}
+            </p>
           </div>
         ) : (
-          <ul className={isDarkMode ? "divide-y divide-gray-800" : "divide-y divide-gray-100"}>
-            {messages.map((message) => {
+          <ul className="divide-y divide-line">
+            {visible.map((message) => {
               const isSelected = selectedMessage?.id === message.id;
               const isChecked = checked.has(message.id);
+              const style = readStyle(message.read);
               return (
                 <li
                   key={message.id}
                   draggable
-                  onDragStart={(e) => handleDragStart(e, message)}
+                  onDragStart={(e) =>
+                    e.dataTransfer.setData("text/messageId", message.id)
+                  }
                   onClick={() =>
                     currentFolder?.folderType === "drafts" || message.isDraft
                       ? openDraft(message)
                       : openMessage(message)
                   }
-                  className={`group flex gap-3 px-4 py-3 cursor-pointer transition-colors ${
-                    isSelected || isChecked
-                      ? isDarkMode
-                        ? "bg-blue-500/10"
-                        : "bg-blue-50"
-                      : isDarkMode
-                      ? "hover:bg-gray-800/60"
-                      : "hover:bg-gray-50"
+                  className={`group relative flex cursor-pointer gap-3 px-4 py-[var(--row-y)] ${
+                    isSelected || isChecked ? "bg-accent-soft" : "hover:bg-subtle"
                   }`}
                 >
-                  {/* Case à cocher (visible au survol / si cochée) + pastille non-lu */}
-                  <div className="flex-shrink-0 flex items-start pt-0.5">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleCheck(message.id);
-                      }}
-                      className={`w-4 h-4 rounded border flex items-center justify-center transition-opacity ${
+                  {/* La pastille des non lus laisse place à la case au survol. */}
+                  <span className="relative mt-0.5 h-[18px] w-[18px] flex-none">
+                    {!message.read && !isChecked && (
+                      <span className="absolute left-1 top-1 h-2.5 w-2.5 rounded-full bg-accent-text group-hover:opacity-0 [@media(hover:none)]:hidden" />
+                    )}
+                    <Checkbox
+                      checked={isChecked}
+                      label="Sélectionner ce message"
+                      onToggle={() => toggleCheck(message.id)}
+                      className={
                         isChecked
-                          ? "bg-blue-600 border-blue-600 text-white opacity-100"
-                          : `opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60 ${
-                              isDarkMode ? "border-gray-600" : "border-gray-300"
-                            }`
-                      }`}
-                    >
-                      {isChecked && <Check size={12} />}
-                    </button>
-                  </div>
+                          ? ""
+                          : "absolute inset-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-60"
+                      }
+                    />
+                  </span>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`truncate text-sm ${
-                          readStyle(message.read, isDarkMode)
-                        }`}
-                      >
+                  {/* Un vrai bouton : la liste se parcourt aussi au clavier. */}
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 flex-col gap-0.5 text-left text-sm"
+                  >
+                    <span className="flex w-full items-baseline gap-2">
+                      <span className={`min-w-0 flex-1 truncate ${style}`}>
                         {senderLabel(message)}
                       </span>
-                      <span
-                        className={`flex-shrink-0 text-xs ${readStyle(message.read, isDarkMode)}`}
-                      >
+                      <span className={`flex-none text-xs ${style}`}>
                         {formatDate(message.timestamp)}
                       </span>
-                    </div>
-                    <div className="flex items-center gap-1">
+                    </span>
+                    <span className={`w-full truncate pr-7 ${style}`}>
+                      {!message.read && <span className="sr-only">Non lu : </span>}
+                      {message.subject || "(sans objet)"}
+                    </span>
+                    <span className="flex w-full items-center gap-1.5 pr-7 text-[13px] text-muted">
                       {message.hasAttachments && (
-                        <Paperclip size={12} className="opacity-50 flex-shrink-0" />
+                        <Paperclip size={13} className="flex-none" aria-label="Pièce jointe" />
                       )}
-                      <span
-                        className={`truncate text-sm ${
-                          readStyle(message.read, isDarkMode)
-                        }`}
-                      >
-                        {message.subject || "(sans objet)"}
-                      </span>
-                    </div>
-                    <div className="truncate text-xs opacity-50">
-                      {message.snippet}
-                    </div>
-                  </div>
+                      <span className="truncate">{message.snippet}</span>
+                    </span>
+                  </button>
 
-                  <div className="flex-shrink-0 flex items-center self-center">
-                    {/* Actions rapides au survol / focus clavier */}
-                    <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5">
-                      {(() => {
-                        const quick = (
-                          onClick: () => void,
-                          title: string,
-                          icon: React.ReactNode,
-                          extra = ""
-                        ) => (
-                          <button
-                            type="button"
-                            title={title}
-                            aria-label={title}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onClick();
-                            }}
-                            className={`p-1 rounded transition-colors ${
-                              isDarkMode
-                                ? "hover:bg-gray-700"
-                                : "hover:bg-gray-200"
-                            } ${extra}`}
-                          >
-                            {icon}
-                          </button>
-                        );
-                        return (
-                          <>
-                            {quick(
-                              () => setStarred(message, !message.starred),
-                              message.starred
-                                ? "Retirer des favoris"
-                                : "Ajouter aux favoris",
-                              <Star
-                                size={15}
-                                className={message.starred ? "text-yellow-400" : ""}
-                                fill={message.starred ? "currentColor" : "none"}
-                              />
-                            )}
-                            {quick(
-                              () => markRead(message, !message.read),
-                              message.read
-                                ? "Marquer comme non lu"
-                                : "Marquer comme lu",
-                              message.read ? (
-                                <Mail size={15} />
-                              ) : (
-                                <MailOpen size={15} />
-                              )
-                            )}
-                            {quick(
-                              () => archiveMessage(message),
-                              "Archiver",
-                              <Archive size={15} />
-                            )}
-                            {quick(
-                              () => spamMessage(message),
-                              "Spam",
-                              <ShieldAlert size={15} />
-                            )}
-                            {quick(
-                              () => trashMessage(message),
-                              "Corbeille",
-                              <Trash2 size={15} />,
-                              "hover:text-red-500"
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
-                    {/* Pastille non-lu (masquée au survol pour laisser place aux actions) */}
-                    {!message.read && (
-                      <span className="group-hover:hidden group-focus-within:hidden ml-1 w-2.5 h-2.5 rounded-full bg-blue-600" />
+                  <div className="absolute bottom-2 right-2 flex items-center gap-0.5 rounded-lg group-hover:bg-subtle">
+                    <span className="hidden items-center gap-0.5 group-hover:flex [@media(hover:none)]:!hidden">
+                      {quickAction(
+                        message.read ? "Marquer comme non lu" : "Marquer comme lu",
+                        message.read ? <Mail size={16} /> : <MailOpen size={16} />,
+                        () => markRead(message, !message.read)
+                      )}
+                      {quickAction("Archiver", <Archive size={16} />, () =>
+                        archiveMessage(message)
+                      )}
+                      {quickAction("Signaler comme spam", <ShieldAlert size={16} />, () =>
+                        spamMessage(message)
+                      )}
+                      {quickAction(
+                        "Supprimer",
+                        <Trash2 size={16} />,
+                        () => trashMessage(message),
+                        "hover:text-red-500"
+                      )}
+                    </span>
+                    {quickAction(
+                      message.starred ? "Retirer des favoris" : "Ajouter aux favoris",
+                      <Star size={17} fill={message.starred ? "currentColor" : "none"} />,
+                      () => setStarred(message, !message.starred),
+                      message.starred ? "text-accent-text" : "text-muted"
                     )}
                   </div>
                 </li>
               );
             })}
-            {hasMoreMessages && (
-              <li className="p-3 text-center">
-                <button
-                  type="button"
-                  disabled={loadingMore}
-                  onClick={async () => {
-                    setLoadingMore(true);
-                    await loadMoreMessages();
-                    setLoadingMore(false);
-                  }}
-                  className="text-sm text-blue-500 hover:underline disabled:opacity-50"
-                >
-                  {loadingMore ? "Chargement…" : "Charger plus de messages"}
-                </button>
-              </li>
-            )}
           </ul>
+        )}
+        {!messagesLoading && hasMoreMessages && (
+          <div className="p-3 text-center">
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={async () => {
+                setLoadingMore(true);
+                await loadMoreMessages();
+                setLoadingMore(false);
+              }}
+              className="min-h-[40px] px-3 text-sm font-medium text-accent-text hover:underline disabled:opacity-50"
+            >
+              {loadingMore ? "Chargement…" : "Charger plus de messages"}
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Footer : dernière mise à jour */}
-      <div
-        className={`flex items-center justify-center gap-2 px-4 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] border-t text-xs flex-shrink-0 ${
-          isDarkMode ? "border-gray-800 text-gray-500" : "border-gray-200 text-gray-400"
-        }`}
+      <PortalMenu
+        open={moveOpen}
+        anchorRef={moveAnchorRef}
+        onClose={() => setMoveOpen(false)}
       >
-        <button
-          type="button"
-          onClick={syncAccounts}
-          disabled={syncing}
-          className="flex items-center gap-1.5 hover:underline"
-        >
-          <RefreshCw size={12} className={syncing ? "animate-spin" : ""} />
-          {syncing
-            ? "Mise à jour…"
-            : lastSync
-            ? `Mis à jour ${lastSync}`
-            : "Actualiser"}
-        </button>
-      </div>
+        <MenuLabel>Déplacer vers…</MenuLabel>
+        {folders
+          .filter((f) => f.id !== selectedFolderId)
+          .map((f) => (
+            <MenuItem
+              key={f.id}
+              icon={<FolderInput size={16} />}
+              onClick={() => {
+                setMoveOpen(false);
+                runOnTargets((list) => moveToFolder(list, f.id));
+              }}
+            >
+              {f.name}
+            </MenuItem>
+          ))}
+      </PortalMenu>
 
       {/* Menu « Plus d'actions » (portail, non coupé) */}
       <PortalMenu
@@ -536,13 +366,13 @@ export default function MailMessageList() {
         onClose={() => setMoreOpen(false)}
       >
         <MenuLabel>
-          {checked.size > 0
-            ? `${checked.size} message(s) sélectionné(s)`
+          {targets.length > 0
+            ? `${targets.length} message(s) sélectionné(s)`
             : "Actions"}
         </MenuLabel>
         <MenuItem
           disabled={targets.length === 0}
-          title={targets.length === 0 ? multiHint : undefined}
+          title={targets.length === 0 ? MULTI_HINT : undefined}
           icon={<MailOpen size={16} />}
           onClick={() => {
             runOnTargets((list) => markRead(list, true));
@@ -553,7 +383,7 @@ export default function MailMessageList() {
         </MenuItem>
         <MenuItem
           disabled={targets.length === 0}
-          title={targets.length === 0 ? multiHint : undefined}
+          title={targets.length === 0 ? MULTI_HINT : undefined}
           icon={<Mail size={16} />}
           onClick={() => {
             runOnTargets((list) => markRead(list, false));
@@ -564,7 +394,7 @@ export default function MailMessageList() {
         </MenuItem>
         <MenuItem
           disabled={targets.length === 0}
-          title={targets.length === 0 ? multiHint : undefined}
+          title={targets.length === 0 ? MULTI_HINT : undefined}
           icon={<Star size={16} />}
           onClick={() => {
             runOnTargets(toggleStars);
@@ -573,23 +403,12 @@ export default function MailMessageList() {
         >
           Favori (étoile)
         </MenuItem>
-        <MenuItem
-          disabled={targets.length === 0}
-          title={targets.length === 0 ? multiHint : undefined}
-          icon={<FolderInput size={16} />}
-          onClick={() => {
-            setMoreOpen(false);
-            setMoveOpen(true);
-          }}
-        >
-          Déplacer vers…
-        </MenuItem>
 
         <MenuSeparator />
 
         <MenuItem
           disabled={!single}
-          title={!single ? monoHint : undefined}
+          title={!single ? SINGLE_HINT : undefined}
           icon={<Printer size={16} />}
           onClick={() => {
             if (single) printMessage(single);
@@ -600,7 +419,7 @@ export default function MailMessageList() {
         </MenuItem>
         <MenuItem
           disabled={!single}
-          title={!single ? monoHint : undefined}
+          title={!single ? SINGLE_HINT : undefined}
           icon={<FileDown size={16} />}
           onClick={() => {
             if (single) {
@@ -613,7 +432,7 @@ export default function MailMessageList() {
         </MenuItem>
         <MenuItem
           disabled={!single}
-          title={!single ? monoHint : undefined}
+          title={!single ? SINGLE_HINT : undefined}
           icon={<Code size={16} />}
           onClick={() => {
             setSourceMsg(single);
@@ -628,7 +447,7 @@ export default function MailMessageList() {
         <MenuItem
           danger
           disabled={!single}
-          title={!single ? monoHint : undefined}
+          title={!single ? SINGLE_HINT : undefined}
           icon={<Ban size={16} />}
           onClick={() => {
             setBlockTarget(single);

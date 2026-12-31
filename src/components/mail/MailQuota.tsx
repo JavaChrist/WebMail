@@ -1,7 +1,6 @@
 "use client";
 
 import { HardDrive } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 
 interface MailQuotaProps {
   /** Espace utilisé en Mo (null si indisponible). */
@@ -26,14 +25,13 @@ export default function MailQuota({
   loading = false,
   collapsed = false,
 }: MailQuotaProps) {
-  const { isDarkMode } = useTheme();
   const available =
     typeof usedMb === "number" && typeof quotaMb === "number" && quotaMb > 0;
 
   const ratio = available ? Math.min((usedMb as number) / (quotaMb as number), 1) : 0;
   const percent = Math.round(ratio * 100);
   const barColor =
-    ratio > 0.9 ? "bg-red-500" : ratio > 0.75 ? "bg-amber-500" : "bg-blue-600";
+    ratio > 0.9 ? "bg-red-500" : ratio > 0.75 ? "bg-amber-500" : "bg-accent";
 
   if (collapsed) {
     if (!available) return null;
@@ -46,12 +44,10 @@ export default function MailQuota({
       >
         <HardDrive
           size={18}
-          className={isDarkMode ? "text-gray-400" : "text-gray-500"}
+          className={"text-muted"}
         />
         <div
-          className={`mt-2 w-1.5 h-12 rounded-full overflow-hidden ${
-            isDarkMode ? "bg-gray-700" : "bg-gray-200"
-          }`}
+          className="mt-2 w-1.5 h-12 rounded-full overflow-hidden bg-line"
         >
           <div
             className={`w-full ${barColor}`}
@@ -64,13 +60,11 @@ export default function MailQuota({
 
   return (
     <div
-      className={`px-3 py-3 border-t text-xs ${
-        isDarkMode ? "border-gray-800 text-gray-400" : "border-gray-200 text-gray-500"
-      }`}
+      className="px-3 py-3 border-t text-xs border-line text-muted"
     >
       <div className="flex items-center gap-1.5 mb-1.5 font-medium">
         <HardDrive size={14} />
-        <span>Quota de courriel</span>
+        <span>Espace utilisé</span>
       </div>
 
       {loading ? (
@@ -78,9 +72,7 @@ export default function MailQuota({
       ) : available ? (
         <>
           <div
-            className={`w-full h-1.5 rounded-full overflow-hidden ${
-              isDarkMode ? "bg-gray-700" : "bg-gray-200"
-            }`}
+            className="w-full h-1.5 rounded-full overflow-hidden bg-line"
           >
             <div
               className={`h-full rounded-full ${barColor}`}

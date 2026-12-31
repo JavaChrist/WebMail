@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useTheme } from "@/context/ThemeContext";
 
 interface PortalMenuProps {
   open: boolean;
@@ -24,7 +23,6 @@ export default function PortalMenu({
   width = 232,
   children,
 }: PortalMenuProps) {
-  const { isDarkMode } = useTheme();
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
@@ -79,11 +77,7 @@ export default function PortalMenu({
           maxHeight: "70vh",
           overflowY: "auto",
         }}
-        className={`rounded-lg shadow-xl border py-1 text-sm ${
-          isDarkMode
-            ? "bg-gray-800 border-gray-700 text-gray-100"
-            : "bg-white border-gray-200 text-gray-900"
-        }`}
+        className="rounded-lg shadow-xl border py-1 text-sm bg-surface border-line text-ink"
         onClick={(e) => e.stopPropagation()}
       >
         {children}
@@ -108,7 +102,6 @@ export function MenuItem({
   title?: string;
   children: React.ReactNode;
 }) {
-  const { isDarkMode } = useTheme();
   return (
     <button
       type="button"
@@ -120,9 +113,7 @@ export function MenuItem({
       } ${
         disabled
           ? ""
-          : isDarkMode
-          ? "hover:bg-gray-700"
-          : "hover:bg-gray-100"
+          : "hover:bg-subtle"
       }`}
     >
       {icon}
@@ -138,12 +129,9 @@ export function MenuLabel({ children }: { children: React.ReactNode }) {
 }
 
 export function MenuSeparator() {
-  const { isDarkMode } = useTheme();
   return (
     <div
-      className={`my-1 border-t ${
-        isDarkMode ? "border-gray-700" : "border-gray-200"
-      }`}
+      className="my-1 border-t border-line"
     />
   );
 }

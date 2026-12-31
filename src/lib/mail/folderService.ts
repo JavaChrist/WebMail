@@ -82,7 +82,21 @@ export async function createFolder(
   return mapFolder(ref.id, payload);
 }
 
-export async function createDefaultFolders(
+const creating = new Map<string, Promise<MailFolder[]>>();
+
+/** Crée les dossiers système manquants ; deux appels simultanés n'en font qu'un. */
+export function createDefaultFolders(
+  userId: string,
+  accountId: string
+): Promise<MailFolder[]> {
+  const running =
+    creating.get(accountId) ??
+    addMissingFolders(userId, accountId).finally(() => creating.delete(accountId));
+  creating.set(accountId, running);
+  return running;
+}
+
+async function addMissingFolders(
   userId: string,
   accountId: string
 ): Promise<MailFolder[]> {

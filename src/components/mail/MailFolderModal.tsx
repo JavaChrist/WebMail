@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { X, FolderPlus, Pencil, Trash2, AlertTriangle } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { MailFolder, MailFolderNode } from "@/types/mail";
 
@@ -32,7 +31,6 @@ export default function MailFolderModal({
   onRename,
   onDelete,
 }: MailFolderModalProps) {
-  const { isDarkMode } = useTheme();
   useUnsavedWork(isOpen);
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState<string>("");
@@ -67,11 +65,7 @@ export default function MailFolderModal({
       f.id !== folder?.id
   );
 
-  const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-    isDarkMode
-      ? "bg-gray-700 text-white border-gray-600"
-      : "bg-white text-gray-900 border-gray-300"
-  }`;
+  const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,9 +113,7 @@ export default function MailFolderModal({
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[120] p-4">
       <div
-        className={`w-full max-w-md rounded-xl p-6 ${
-          isDarkMode ? "bg-gray-800 text-white" : "bg-white text-gray-900"
-        }`}
+        className="w-full max-w-md rounded-xl p-6 bg-surface text-ink"
       >
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -141,9 +133,7 @@ export default function MailFolderModal({
           {mode === "delete" ? (
             <div className="space-y-3">
               <div
-                className={`flex items-start gap-3 p-3 rounded-lg ${
-                  isDarkMode ? "bg-red-900/20" : "bg-red-50"
-                }`}
+                className="flex items-start gap-3 p-3 rounded-lg bg-red-50"
               >
                 <AlertTriangle
                   size={20}
@@ -217,11 +207,7 @@ export default function MailFolderModal({
             <button
               type="button"
               onClick={onClose}
-              className={`px-4 py-2 rounded-lg text-sm ${
-                isDarkMode
-                  ? "bg-gray-700 hover:bg-gray-600"
-                  : "bg-gray-100 hover:bg-gray-200"
-              }`}
+              className="px-4 py-2 rounded-lg text-sm bg-subtle hover:bg-line"
             >
               Annuler
             </button>
@@ -231,7 +217,7 @@ export default function MailFolderModal({
               className={`px-4 py-2 rounded-lg text-sm text-white disabled:opacity-50 ${
                 mode === "delete"
                   ? "bg-red-600 hover:bg-red-700"
-                  : "bg-blue-600 hover:bg-blue-700"
+                  : "bg-accent hover:bg-accent-strong"
               }`}
             >
               {submitting

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Image as ImageIcon, Plus, X, Trash2, Loader2 } from "lucide-react";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { useTheme } from "@/context/ThemeContext";
 import { storage } from "@/config/firebase";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
 import { escapeHtml } from "@/lib/mail/text";
@@ -146,7 +145,6 @@ export default function MailSignatureEditor({
   userId,
   accountId,
 }: MailSignatureEditorProps) {
-  const { isDarkMode } = useTheme();
   // Signature héritée (HTML libre sans données structurées) : ouvrir l'onglet HTML
   // pour ne pas écraser l'existant ; sinon l'assistant par défaut.
   const [tab, setTab] = useState<"assistant" | "html">(() =>
@@ -214,23 +212,13 @@ export default function MailSignatureEditor({
   const removeSocial = (i: number) =>
     update({ socials: socials.filter((_, idx) => idx !== i) });
 
-  const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-    isDarkMode
-      ? "bg-gray-700 text-white border-gray-600"
-      : "bg-white text-gray-900 border-gray-300"
-  }`;
-  const smallField = `px-2 py-1.5 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-    isDarkMode
-      ? "bg-gray-700 text-white border-gray-600"
-      : "bg-white text-gray-900 border-gray-300"
-  }`;
+  const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
+  const smallField = `px-2 py-1.5 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
   const tabBtn = (active: boolean) =>
     `px-3 py-1.5 text-sm rounded-lg ${
       active
-        ? "bg-blue-600 text-white"
-        : isDarkMode
-        ? "bg-gray-700 hover:bg-gray-600"
-        : "bg-gray-100 hover:bg-gray-200"
+        ? "bg-accent text-white"
+        : "bg-subtle hover:bg-line"
     }`;
 
   return (
@@ -265,21 +253,17 @@ export default function MailSignatureEditor({
                   <img
                     src={current.imageUrl}
                     alt="aperçu"
-                    className="w-16 h-16 rounded-lg object-cover border border-gray-300"
+                    className="w-16 h-16 rounded-lg object-cover border border-line"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-lg bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-gray-400">
+                  <div className="w-16 h-16 rounded-lg bg-line flex items-center justify-center text-muted">
                     <ImageIcon size={20} />
                   </div>
                 )}
               </div>
               <div className="flex-1 space-y-2">
                 <label
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer ${
-                    isDarkMode
-                      ? "bg-blue-600 hover:bg-blue-700 text-white"
-                      : "bg-blue-600 hover:bg-blue-700 text-white"
-                  }`}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer bg-accent hover:bg-accent-strong text-white"
                 >
                   {uploading ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -354,7 +338,7 @@ export default function MailSignatureEditor({
                 <button
                   type="button"
                   onClick={addTitle}
-                  className="flex items-center gap-1 text-sm text-blue-500 hover:underline"
+                  className="flex items-center gap-1 text-sm text-accent-text hover:underline"
                 >
                   <Plus size={14} /> Ajouter une ligne
                 </button>
@@ -439,9 +423,7 @@ export default function MailSignatureEditor({
               {socials.map((s, i) => (
                 <div
                   key={i}
-                  className={`flex flex-wrap items-center gap-2 p-2 rounded-lg border ${
-                    isDarkMode ? "border-gray-700" : "border-gray-200"
-                  }`}
+                  className="flex flex-wrap items-center gap-2 p-2 rounded-lg border border-line"
                 >
                   <select
                     value={s.type}
@@ -470,7 +452,7 @@ export default function MailSignatureEditor({
                     spellCheck={false}
                     className={smallField}
                   />
-                  <label className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs cursor-pointer bg-gray-600 text-white hover:bg-gray-700">
+                  <label className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs cursor-pointer bg-subtle text-ink hover:bg-line">
                     <ImageIcon size={12} />
                     Icône
                     <input
@@ -496,7 +478,7 @@ export default function MailSignatureEditor({
               <button
                 type="button"
                 onClick={addSocial}
-                className="flex items-center gap-1 text-sm text-blue-500 hover:underline"
+                className="flex items-center gap-1 text-sm text-accent-text hover:underline"
               >
                 <Plus size={14} /> Ajouter un réseau social
               </button>

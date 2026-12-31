@@ -8,7 +8,7 @@ import MailLayout from "@/components/mail/MailLayout";
 
 function EmailPageContent() {
   const router = useRouter();
-  const initialMessageId = useSearchParams().get("emailId");
+  const params = useSearchParams();
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
@@ -24,14 +24,15 @@ function EmailPageContent() {
 
   if (checking) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-500" />
+      <div className="flex items-center justify-center h-full">
+        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-accent-text" />
       </div>
     );
   }
 
   return (
-    <MailProvider initialMessageId={initialMessageId}>
+    <MailProvider initialMessageId={params.get("emailId")}
+      initialRecipient={params.get("to")}>
       <MailLayout />
     </MailProvider>
   );
@@ -41,7 +42,7 @@ export default function EmailPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center h-screen">
+        <div className="flex items-center justify-center h-full">
           Chargement...
         </div>
       }

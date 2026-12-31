@@ -50,7 +50,7 @@ export default function Register() {
 
     try {
       await createUserWithEmailAndPassword(auth, email, password);
-      router.push("/app");
+      router.push("/");
     } catch (err) {
       let errorMessage = "Une erreur est survenue lors de l'inscription";
 
@@ -84,7 +84,7 @@ export default function Register() {
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
-      router.push("/app");
+      router.push("/");
     } catch (error) {
       let errorMessage =
         "Une erreur est survenue lors de l'inscription avec Google";
@@ -114,13 +114,13 @@ export default function Register() {
   };
 
   return (
-    <div className="w-full max-w-md bg-gray-900 text-white p-8 rounded-lg shadow-lg">
+    <div className="w-full max-w-md bg-surface text-ink p-8 rounded-lg shadow-lg">
       <h1 className="text-3xl font-bold mb-6 text-center">Inscription</h1>
       <form onSubmit={handleRegister} className="flex flex-col space-y-4">
         <input
           type="email"
           placeholder="Email"
-          className="bg-gray-800 text-white border border-gray-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+          className="bg-subtle text-ink border border-line rounded-lg p-3 focus:ring-2 focus:ring-accent-text focus:outline-none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="off"
@@ -130,7 +130,7 @@ export default function Register() {
           <input
             type={showPassword ? "text" : "password"}
             placeholder="Mot de passe"
-            className="w-full bg-gray-800 text-white border border-gray-600 rounded-lg p-3 pr-12 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            className="w-full bg-subtle text-ink border border-line rounded-lg p-3 pr-12 focus:ring-2 focus:ring-accent-text focus:outline-none"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="off"
@@ -143,7 +143,7 @@ export default function Register() {
             aria-label={
               showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"
             }
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
           >
             {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
@@ -152,7 +152,7 @@ export default function Register() {
           <input
             type={showPassword ? "text" : "password"}
             placeholder="Confirmer le mot de passe"
-            className="w-full bg-gray-800 text-white border border-gray-600 rounded-lg p-3 pr-12 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            className="w-full bg-subtle text-ink border border-line rounded-lg p-3 pr-12 focus:ring-2 focus:ring-accent-text focus:outline-none"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             autoComplete="off"
@@ -165,14 +165,14 @@ export default function Register() {
             aria-label={
               showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"
             }
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
           >
             {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>
         <button
           type="submit"
-          className="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition"
+          className="bg-accent text-white px-4 py-2 rounded-lg hover:bg-accent transition"
         >
           S&apos;inscrire
         </button>
@@ -187,9 +187,9 @@ export default function Register() {
 
       {error && <p className="text-red-500 mt-4 text-center">{error}</p>}
 
-      <p className="mt-4 text-center text-gray-400">
+      <p className="mt-4 text-center text-muted">
         Déjà un compte ?{" "}
-        <a href="/login" className="text-blue-400 hover:text-blue-300">
+        <a href="/login" className="text-accent-text hover:text-accent-text">
           Se connecter
         </a>
       </p>

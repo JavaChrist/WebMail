@@ -1,6 +1,6 @@
 /* Service worker minimal (PWA) — cache du shell + offline basique.
    N'intercepte JAMAIS /api/* ni les origines externes (Firebase, OpenAI/Anthropic…). */
-const CACHE = "webmail-shell-v7";
+const CACHE = "webmail-shell-v8";
 const SHELL = ["/", "/icone/app-icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

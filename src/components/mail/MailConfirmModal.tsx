@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { X, AlertTriangle } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 
 interface MailConfirmModalProps {
@@ -35,7 +34,6 @@ export default function MailConfirmModal({
   onConfirm,
   onCancel,
 }: MailConfirmModalProps) {
-  const { isDarkMode } = useTheme();
   useUnsavedWork(isOpen);
   const [typed, setTyped] = useState("");
 
@@ -52,9 +50,7 @@ export default function MailConfirmModal({
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[120] p-4">
       <div
-        className={`w-full max-w-md rounded-xl p-6 ${
-          isDarkMode ? "bg-gray-800 text-white" : "bg-white text-gray-900"
-        }`}
+        className="w-full max-w-md rounded-xl p-6 bg-surface text-ink"
       >
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -75,12 +71,8 @@ export default function MailConfirmModal({
         <div
           className={`flex items-start gap-3 p-3 rounded-lg text-sm ${
             destructive
-              ? isDarkMode
-                ? "bg-red-900/20"
-                : "bg-red-50"
-              : isDarkMode
-              ? "bg-gray-700/40"
-              : "bg-gray-50"
+              ? "bg-red-50"
+              : "bg-subtle"
           }`}
         >
           {destructive && (
@@ -102,11 +94,7 @@ export default function MailConfirmModal({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               autoComplete="off"
-              className={`w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-red-500 ${
-                isDarkMode
-                  ? "bg-gray-700 text-white border-gray-600"
-                  : "bg-white text-gray-900 border-gray-300"
-              }`}
+              className="w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-red-500 bg-surface text-ink border-line"
               placeholder={requireText}
             />
           </div>
@@ -116,11 +104,7 @@ export default function MailConfirmModal({
           <button
             type="button"
             onClick={onCancel}
-            className={`px-4 py-2 rounded-lg text-sm ${
-              isDarkMode
-                ? "bg-gray-700 hover:bg-gray-600"
-                : "bg-gray-100 hover:bg-gray-200"
-            }`}
+            className="px-4 py-2 rounded-lg text-sm bg-subtle hover:bg-line"
           >
             {cancelLabel}
           </button>
@@ -131,7 +115,7 @@ export default function MailConfirmModal({
             className={`px-4 py-2 rounded-lg text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed ${
               destructive
                 ? "bg-red-600 hover:bg-red-700"
-                : "bg-blue-600 hover:bg-blue-700"
+                : "bg-accent hover:bg-accent-strong"
             }`}
           >
             {loading ? "Veuillez patienter…" : confirmLabel}

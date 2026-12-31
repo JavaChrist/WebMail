@@ -27,15 +27,15 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { useSettings } from "@/context/SettingsContext";
 import type { MailAttachment } from "@/types/mail";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
 import MailBody from "./MailBody";
 import { apiFetch, apiJson } from "@/lib/mail/apiClient";
-import { addressLabel, buildReply, type ReplyMode } from "@/lib/mail/compose";
+import { addressLabel, type ReplyMode } from "@/lib/mail/compose";
 import { saveBlob } from "@/lib/download";
 import { downloadEml, printMessage } from "@/lib/mail/messageExport";
 import { htmlToPlainText, isPreviewable } from "@/lib/mail/text";
@@ -47,19 +47,22 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 }
 
+/** « Camille Roussel » → « CR ». */
+function initials(name: string): string {
+  const words = name.replace(/["'<>]/g, "").split(/[\s@._-]+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
+}
+
 export default function MailMessageView() {
-  const { isDarkMode } = useTheme();
   const {
     selectedMessage,
     setStarred,
     archiveMessage,
     trashMessage,
     spamMessage,
-    openCompose,
-    accounts,
+    openReply,
     closeMessage,
     viewMode,
-    searchActive,
     showToast,
     markRead,
     moveToFolder,
@@ -67,9 +70,14 @@ export default function MailMessageView() {
     blockSender,
   } = useMail();
 
+  const { enabled: aiEnabled, targetLang } = useSettings().settings.ai;
   const [loadingAtt, setLoadingAtt] = useState<Set<string>>(new Set());
   const [translating, setTranslating] = useState(false);
-  const [translated, setTranslated] = useState<{ id: string; text: string } | null>(null);
+  const [translated, setTranslated] = useState<{
+    id: string;
+    text: string;
+    lang: string;
+  } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
@@ -78,9 +86,7 @@ export default function MailMessageView() {
   if (!selectedMessage) {
     return (
       <div
-        className={`flex flex-col items-center justify-center h-full gap-3 ${
-          isDarkMode ? "bg-gray-900 text-gray-500" : "bg-gray-50 text-gray-400"
-        }`}
+        className="flex flex-col items-center justify-center h-full gap-3 bg-subtle text-muted"
       >
         <Mail size={48} />
         <p className="text-sm">Sélectionnez un message à lire</p>
@@ -90,7 +96,7 @@ export default function MailMessageView() {
 
   const message = selectedMessage;
   // Une traduction arrivée après un changement de message ne s'affiche pas.
-  const translation = translated?.id === message.id ? translated.text : null;
+  const translation = translated?.id === message.id ? translated : null;
 
   // Les images intégrées au corps ne sont pas des pièces jointes ; on garde leur
   // rang d'origine, qui identifie le fichier côté serveur.
@@ -101,8 +107,9 @@ export default function MailMessageView() {
     (f) => f.accountId === message.accountId && f.id !== message.primaryFolderId
   );
 
-  const reply = (mode: ReplyMode) =>
-    openCompose(buildReply(message, mode, accounts));
+  const reply = (mode: ReplyMode) => openReply(message, mode);
+  const fullDate = format(message.timestamp, "d MMM yyyy, HH:mm", { locale: fr });
+  const senderName = message.from.name || message.from.email || "(inconnu)";
 
   const handleAttachment = async (
     att: MailAttachment,
@@ -159,9 +166,9 @@ export default function MailMessageView() {
       const { result } = await apiJson<{ result: string }>("/api/mail/ai", {
         text,
         action: "translate",
-        targetLang: "français",
+        targetLang,
       });
-      setTranslated({ id: message.id, text: result });
+      setTranslated({ id: message.id, text: result, lang: targetLang });
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Erreur de traduction",
@@ -182,111 +189,148 @@ export default function MailMessageView() {
       type="button"
       onClick={onClick}
       title={title}
-      className={`p-2 rounded-lg transition-colors ${
-        isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100"
-      } ${extra}`}
+      aria-label={title}
+      className={`flex h-10 w-10 flex-none items-center justify-center rounded-[9px] hover:bg-subtle ${extra}`}
     >
       {children}
     </button>
   );
 
+  const secondaryReply = (mode: ReplyMode, label: string, icon: React.ReactNode) => (
+    <button
+      type="button"
+      onClick={() => reply(mode)}
+      className="flex min-h-[44px] items-center gap-2 rounded-[10px] border px-4 text-sm font-medium hover:bg-subtle"
+    >
+      {icon}
+      {label}
+    </button>
+  );
+
   return (
     <div
-      className={`flex flex-col h-full ${
-        isDarkMode ? "bg-gray-900 text-gray-100" : "bg-white text-gray-900"
-      }`}
+      className="flex flex-col h-full bg-surface text-ink"
     >
-      <div
-        className={`flex items-center gap-1 px-2 sm:px-4 h-14 border-b overflow-x-auto flex-shrink-0 ${
-          isDarkMode ? "border-gray-800" : "border-gray-200"
-        }`}
-      >
+      <div className="flex min-h-[56px] flex-none items-center gap-0.5 overflow-x-auto border-b px-2 sm:px-4">
         {actionBtn(
           () => closeMessage(),
-          "Retour",
-          <ArrowLeft size={18} />,
-          viewMode === "list" || searchActive ? "" : "lg:hidden"
+          "Retour à la liste",
+          <ArrowLeft size={19} />,
+          { list: "", bottom: "md:hidden", right: "lg:hidden" }[viewMode]
+        )}
+        {actionBtn(() => archiveMessage(message), "Archiver", <Archive size={19} />)}
+        {actionBtn(
+          () => trashMessage(message),
+          "Supprimer",
+          <Trash2 size={19} />,
+          "hover:text-red-500"
+        )}
+        {actionBtn(
+          () => spamMessage(message),
+          "Signaler comme spam",
+          <ShieldAlert size={19} />
+        )}
+        {actionBtn(
+          () => markRead(message, !message.read),
+          message.read ? "Marquer comme non lu" : "Marquer comme lu",
+          message.read ? <Mail size={19} /> : <MailOpen size={19} />
         )}
         {actionBtn(
           () => setStarred(message, !message.starred),
           message.starred ? "Retirer des favoris" : "Ajouter aux favoris",
           <Star
-            size={18}
-            className={message.starred ? "text-yellow-400" : ""}
+            size={19}
+            className={message.starred ? "text-accent-text" : ""}
             fill={message.starred ? "currentColor" : "none"}
           />
         )}
-        {actionBtn(() => archiveMessage(message), "Archiver", <Archive size={18} />)}
-        {actionBtn(() => spamMessage(message), "Spam", <ShieldAlert size={18} />)}
-        {actionBtn(
-          () => trashMessage(message),
-          "Corbeille",
-          <Trash2 size={18} />,
-          "text-red-500"
-        )}
-        {actionBtn(
-          handleTranslate,
-          "Traduire en français",
-          translating ? (
-            <Loader2 size={18} className="animate-spin" />
-          ) : (
-            <Languages size={18} className="text-violet-500" />
-          )
-        )}
         <div className="flex-1" />
-        {actionBtn(() => reply("reply"), "Répondre", <Reply size={18} />)}
-        {actionBtn(() => reply("replyAll"), "Répondre à tous", <ReplyAll size={18} />)}
-        {actionBtn(() => reply("forward"), "Transférer", <Forward size={18} />)}
+        {actionBtn(() => reply("reply"), "Répondre", <Reply size={19} />)}
+        {aiEnabled &&
+          actionBtn(
+            handleTranslate,
+            `Traduire en ${targetLang}`,
+            translating ? (
+              <Loader2 size={19} className="animate-spin" />
+            ) : (
+              <Languages size={19} />
+            )
+          )}
         <button
           ref={moreAnchorRef}
           type="button"
           title="Plus d'actions"
           onClick={() => setMoreOpen(true)}
-          className={`p-2 rounded-lg transition-colors ${
-            isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100"
-          }`}
+          className="p-2 rounded-lg transition-colors hover:bg-subtle"
         >
           <MoreHorizontal size={18} />
         </button>
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <div
-          className={`px-6 py-4 border-b ${
-            isDarkMode ? "border-gray-800" : "border-gray-200"
-          }`}
-        >
-          <h1 className="text-xl font-semibold mb-3">
+        <div className="flex max-w-[860px] flex-col gap-5 px-4 pt-6 sm:px-8">
+          <h1 className="break-words font-title text-[1.6rem] font-semibold leading-tight">
             {message.subject || "(sans objet)"}
           </h1>
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <div className="font-medium truncate">
-                {addressLabel(message.from)}
+          <div className="flex items-start gap-3">
+            <span
+              aria-hidden="true"
+              className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-full bg-subtle text-sm font-semibold"
+            >
+              {initials(senderName)}
+            </span>
+            <div className="min-w-0 flex-1 text-sm leading-normal">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <strong className="break-words font-semibold">{senderName}</strong>
+                {message.from.name && (
+                  <span className="break-all text-muted">{message.from.email}</span>
+                )}
               </div>
-              <div className="text-sm opacity-60 truncate">
-                À : {message.to.map(addressLabel).join(", ") || "—"}
+              <div className="line-clamp-2 break-words text-[13px] text-muted">
+                À {message.to.map(addressLabel).join(", ") || "(personne)"}
+                {!!message.cc?.length &&
+                  `, copie à ${message.cc.map(addressLabel).join(", ")}`}
               </div>
-              {message.cc && message.cc.length > 0 && (
-                <div className="text-sm opacity-60 truncate">
-                  Cc : {message.cc.map(addressLabel).join(", ")}
-                </div>
-              )}
+              <div className="text-[13px] text-muted sm:hidden">{fullDate}</div>
             </div>
-            <div className="text-sm opacity-60 flex-shrink-0">
-              {format(message.timestamp, "d MMM yyyy 'à' HH:mm", { locale: fr })}
-            </div>
+            <span className="hidden flex-none text-[13px] text-muted sm:inline">
+              {fullDate}
+            </span>
           </div>
+        </div>
+
+        {translation !== null && (
+          <div
+            className="mx-4 mt-5 max-w-[796px] rounded-xl p-4 sm:mx-8 border-line bg-accent-soft"
+          >
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text">
+                <Languages size={14} />
+                Traduction ({translation.lang})
+              </div>
+              <button
+                type="button"
+                onClick={() => setTranslated(null)}
+                title="Masquer la traduction (voir l'original)"
+                className="p-1 rounded hover:bg-subtle"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="text-sm whitespace-pre-wrap">{translation.text}</div>
+          </div>
+        )}
+
+        <div className="max-w-[860px] px-4 py-5 sm:px-8">
+          <MailBody key={message.id} message={message} />
         </div>
 
         {files.length > 0 && (
           <div
-            className={`px-6 py-3 border-b ${
-              isDarkMode ? "border-gray-800" : "border-gray-200"
-            }`}
+            className="max-w-[860px] px-4 pb-5 sm:px-8"
           >
             <div className="text-xs font-medium opacity-60 mb-2">
-              {files.length} pièce(s) jointe(s)
+              {files.length} pièce{files.length > 1 ? "s" : ""} jointe{files.length > 1 ? "s" : ""}
             </div>
             <div className="flex flex-wrap gap-2">
               {files.map(({ att, i }) => {
@@ -295,11 +339,7 @@ export default function MailMessageView() {
                 return (
                   <div
                     key={i}
-                    className={`flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-lg text-sm border ${
-                      isDarkMode
-                        ? "bg-gray-800 border-gray-700"
-                        : "bg-gray-50 border-gray-200"
-                    }`}
+                    className="flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-lg text-sm border bg-subtle border-line"
                   >
                     <Paperclip size={14} className="flex-shrink-0 opacity-60" />
                     <div className="min-w-0">
@@ -323,11 +363,7 @@ export default function MailMessageView() {
                             type="button"
                             title="Ouvrir / aperçu"
                             onClick={() => handleAttachment(att, i, "open")}
-                            className={`p-1.5 rounded-md ${
-                              isDarkMode
-                                ? "hover:bg-gray-700"
-                                : "hover:bg-gray-200"
-                            }`}
+                            className="p-1.5 rounded-md hover:bg-subtle"
                           >
                             <Eye size={16} />
                           </button>
@@ -336,9 +372,7 @@ export default function MailMessageView() {
                           type="button"
                           title="Télécharger"
                           onClick={() => handleAttachment(att, i, "download")}
-                          className={`p-1.5 rounded-md ${
-                            isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-200"
-                          }`}
+                          className="p-1.5 rounded-md hover:bg-subtle"
                         >
                           <Download size={16} />
                         </button>
@@ -351,36 +385,17 @@ export default function MailMessageView() {
           </div>
         )}
 
-        {translation !== null && (
-          <div
-            className={`mx-6 mt-4 rounded-lg border p-3 ${
-              isDarkMode
-                ? "border-violet-500/40 bg-violet-500/10"
-                : "border-violet-300 bg-violet-50"
-            }`}
+        <div className="flex flex-wrap gap-2.5 px-4 pb-8 sm:px-8">
+          <button
+            type="button"
+            onClick={() => reply("reply")}
+            className="flex min-h-[44px] items-center gap-2 rounded-[10px] bg-accent px-[18px] text-sm font-semibold text-white hover:bg-accent-strong"
           >
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-violet-500">
-                <Languages size={14} />
-                Traduction (français)
-              </div>
-              <button
-                type="button"
-                onClick={() => setTranslated(null)}
-                title="Masquer la traduction (voir l'original)"
-                className={`p-1 rounded ${
-                  isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-200"
-                }`}
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div className="text-sm whitespace-pre-wrap">{translation}</div>
-          </div>
-        )}
-
-        <div className="px-6 py-5">
-          <MailBody key={message.id} message={message} />
+            <Reply size={18} />
+            Répondre
+          </button>
+          {secondaryReply("replyAll", "Répondre à tous", <ReplyAll size={18} />)}
+          {secondaryReply("forward", "Transférer", <Forward size={18} />)}
         </div>
       </div>
 
@@ -390,17 +405,6 @@ export default function MailMessageView() {
         anchorRef={moreAnchorRef}
         onClose={() => setMoreOpen(false)}
       >
-        <MenuItem
-          icon={message.read ? <Mail size={16} /> : <MailOpen size={16} />}
-          onClick={() => {
-            markRead(message, !message.read);
-            setMoreOpen(false);
-          }}
-        >
-          {message.read ? "Marquer comme non lu" : "Marquer comme lu"}
-        </MenuItem>
-
-        <MenuSeparator />
         <MenuLabel>Déplacer vers…</MenuLabel>
         {moveTargets.map((f) => (
             <MenuItem

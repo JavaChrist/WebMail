@@ -10,7 +10,7 @@ export default function LoginPage() {
   }, []);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gray-900">
+    <div className="flex flex-col items-center justify-center min-h-screen bg-canvas">
       <Login key={renderKey} /> {/* ✅ Re-render forcé du formulaire */}
     </div>
   );

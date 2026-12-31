@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { auth } from "@/config/firebase";
 import { getAccountsByUser } from "@/lib/mail/accountService";
-import { useTheme } from "@/context/ThemeContext";
 
 interface DiagnosticResult {
   test: string;
@@ -14,7 +13,6 @@ interface DiagnosticResult {
 }
 
 export default function DiagnosticPage() {
-  const { isDarkMode } = useTheme();
   const router = useRouter();
   const [results, setResults] = useState<DiagnosticResult[]>([]);
   const [isRunning, setIsRunning] = useState(false);
@@ -132,7 +130,7 @@ export default function DiagnosticPage() {
       case "success": return "text-green-600 dark:text-green-400";
       case "warning": return "text-yellow-600 dark:text-yellow-400";
       case "error": return "text-red-600 dark:text-red-400";
-      default: return "text-blue-600 dark:text-blue-400";
+      default: return "text-accent-text dark:text-accent-text";
     }
   };
 
@@ -146,7 +144,7 @@ export default function DiagnosticPage() {
   );
 
   return (
-    <div className={`p-6 min-h-screen ${isDarkMode ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-900"}`}>
+    <div className="p-6 min-h-full text-ink">
       <div className="max-w-4xl mx-auto">
         <h1 className="text-3xl font-bold mb-6">Diagnostic WebMail</h1>
 
@@ -155,8 +153,8 @@ export default function DiagnosticPage() {
             onClick={runDiagnostics}
             disabled={isRunning}
             className={`px-6 py-3 rounded-lg font-medium ${isRunning
-              ? "bg-gray-400 cursor-not-allowed"
-              : "bg-blue-600 hover:bg-blue-700 text-white"
+              ? "bg-line cursor-not-allowed"
+              : "bg-accent hover:bg-accent-strong text-white"
               }`}
           >
             {isRunning ? "Diagnostic en cours..." : "Relancer le diagnostic"}
@@ -167,8 +165,7 @@ export default function DiagnosticPage() {
           {results.map((result, index) => (
             <div
               key={index}
-              className={`p-4 rounded-lg border ${isDarkMode ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"
-                }`}
+              className="p-4 rounded-lg border bg-surface border-line"
             >
               <div className="flex items-start gap-3">
                 <span className="text-2xl">{getStatusIcon(result.status)}</span>
@@ -178,8 +175,7 @@ export default function DiagnosticPage() {
                     {result.message}
                   </p>
                   {result.details && (
-                    <p className={`text-sm mt-2 ${isDarkMode ? "text-gray-400" : "text-gray-600"
-                      }`}>
+                    <p className="text-sm mt-2 text-muted">
                       {result.details}
                     </p>
                   )}
@@ -189,11 +185,9 @@ export default function DiagnosticPage() {
           ))}
         </div>
 
-        <div className={`mt-8 p-4 rounded-lg ${isDarkMode ? "bg-gray-800" : "bg-blue-50"
-          }`}>
+        <div className="mt-8 p-4 rounded-lg bg-accent-soft">
           <h3 className="font-medium mb-2">Aide</h3>
-          <ul className={`text-sm space-y-1 ${isDarkMode ? "text-gray-300" : "text-gray-700"
-            }`}>
+          <ul className="text-sm space-y-1 text-ink">
             <li>• Si vous avez des erreurs d&apos;authentification, consultez FIREBASE_SETUP.md</li>
             <li>• Pour les problèmes de serveur email, utilisez « Tester la connexion » sur la page Comptes</li>
             <li>• Les erreurs 16 UNAUTHENTICATED indiquent un problème de configuration Firebase Admin</li>
