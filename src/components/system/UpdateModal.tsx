@@ -16,15 +16,19 @@ const CHECK_INTERVAL_MS = 60_000;
  *
  * Recharger la page effacerait une saisie : tant qu'un email, un contact, un
  * rendez-vous ou un compte est en cours d'édition, la modale attend.
+ *
+ * « Plus tard » la masque pour cette version : elle ne revient que si une
+ * version encore plus récente sort. Rouvrir WebMail charge la dernière version.
  */
 export default function UpdateModal() {
   const { isDarkMode } = useTheme();
   const hasUnsavedWork = useHasUnsavedWork();
-  const [available, setAvailable] = useState(false);
+  const [latest, setLatest] = useState<string | null>(null);
+  const [postponed, setPostponed] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
-    if (APP_VERSION === "dev" || available) return;
+    if (APP_VERSION === "dev") return;
     let cancelled = false;
 
     const check = async () => {
@@ -32,8 +36,10 @@ export default function UpdateModal() {
       try {
         const res = await fetch("/api/version", { cache: "no-store" });
         if (!res.ok) return;
-        const { version } = (await res.json()) as { version?: unknown };
-        if (!cancelled && isNewVersion(APP_VERSION, version)) setAvailable(true);
+        const { version } = (await res.json()) as { version?: string };
+        if (!cancelled) {
+          setLatest(version && isNewVersion(APP_VERSION, version) ? version : null);
+        }
       } catch {
         // Hors ligne ou serveur injoignable : nouvel essai au prochain passage.
       }
@@ -50,13 +56,16 @@ export default function UpdateModal() {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
     };
-  }, [available]);
+  }, []);
 
-  if (!available || hasUnsavedWork) return null;
+  if (!latest || latest === postponed || hasUnsavedWork) return null;
+
+  const postpone = () => {
+    if (!reloading) setPostponed(latest);
+  };
 
   return (
-    // Sans bouton de fermeture : la saisie en cours est déjà protégée.
-    <Dialog open onClose={() => {}} className="relative z-[300]">
+    <Dialog open onClose={postpone} className="relative z-[300]">
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <Dialog.Panel
@@ -76,7 +85,19 @@ export default function UpdateModal() {
           >
             Mettez à jour pour profiter des dernières améliorations.
           </Dialog.Description>
-          <div className="mt-6 flex justify-end">
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={reloading}
+              onClick={postpone}
+              className={`px-4 py-2 rounded-lg text-sm disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                isDarkMode
+                  ? "bg-gray-700 hover:bg-gray-600"
+                  : "bg-gray-100 hover:bg-gray-200"
+              }`}
+            >
+              Plus tard
+            </button>
             <button
               type="button"
               disabled={reloading}
