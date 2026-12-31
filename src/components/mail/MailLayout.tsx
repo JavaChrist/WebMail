@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PenLine } from "lucide-react";
 import { useMail, type MailViewMode } from "@/context/MailContext";
 import MailTopBar from "./MailTopBar";
@@ -39,6 +39,16 @@ export default function MailLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // Le message ouvert reste visible dans la liste quand on passe au suivant.
+  const listRef = useRef<HTMLDivElement>(null);
+  const openId = selectedMessage?.id;
+  useEffect(() => {
+    if (!openId) return;
+    listRef.current
+      ?.querySelector(`[data-message="${CSS.escape(openId)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [openId]);
+
   const toggleSidebar = () => {
     if (window.innerWidth < 768) setMobileOpen((v) => !v);
     else setCollapsed((v) => !v);
@@ -69,7 +79,7 @@ export default function MailLayout() {
         <div
           className={`flex min-h-0 flex-1 ${viewMode === "bottom" ? "flex-col" : ""}`}
         >
-          <div className={`min-h-0 min-w-0 flex-col ${listPane}`}>
+          <div ref={listRef} className={`min-h-0 min-w-0 flex-col ${listPane}`}>
             {searchActive ? <MailSearchResults /> : <MailMessageList />}
           </div>
           <div className={`min-h-0 min-w-0 flex-col ${messagePane}`}>

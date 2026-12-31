@@ -5,26 +5,14 @@ import { auth } from "@/config/firebase";
 import type { MailFolder, MailFolderNode } from "@/types/mail";
 import {
   buildFolderTree,
-  createDefaultFolders,
   createFolder as createFolderService,
   deleteFolder as deleteFolderService,
   getFoldersByAccount,
   updateFolder as updateFolderService,
 } from "@/lib/mail/folderService";
 import { countMessages } from "@/lib/mail/messageService";
-import { SYSTEM_FOLDER_TYPES } from "@/lib/mail/constants";
 
 type Counts = Record<string, number>;
-
-/** Charge les dossiers d'un compte et crée les dossiers système manquants. */
-async function loadFolders(accountId: string): Promise<MailFolder[]> {
-  const folders = await getFoldersByAccount(accountId);
-  const uid = auth.currentUser?.uid;
-  const complete = SYSTEM_FOLDER_TYPES.every((type) =>
-    folders.some((f) => f.folderType === type)
-  );
-  return complete || !uid ? folders : createDefaultFolders(uid, accountId);
-}
 
 async function loadCounts(folders: MailFolder[]): Promise<Counts> {
   const entries = await Promise.all(
@@ -48,7 +36,7 @@ export function useMailFolders(accountIds: string[], activeAccountId: string | n
       await Promise.all(
         ids.map(async (id) => {
           try {
-            const folders = await loadFolders(id);
+            const folders = await getFoldersByAccount(id);
             setFolders((prev) => ({ ...prev, [id]: folders }));
             const counts = await loadCounts(folders);
             setUnread((prev) => ({ ...prev, [id]: counts }));

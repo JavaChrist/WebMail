@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import {
   Star,
+  ArrowDown,
+  ArrowUp,
   Archive,
   Trash2,
   ShieldAlert,
@@ -62,6 +64,9 @@ export default function MailMessageView() {
     spamMessage,
     openReply,
     closeMessage,
+    openNeighbour,
+    hasPrevious,
+    hasNext,
     viewMode,
     showToast,
     markRead,
@@ -183,14 +188,16 @@ export default function MailMessageView() {
     onClick: () => void,
     title: string,
     children: React.ReactNode,
-    extra = ""
+    extra = "",
+    disabled = false
   ) => (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       title={title}
       aria-label={title}
-      className={`flex h-10 w-10 flex-none items-center justify-center rounded-[9px] hover:bg-subtle ${extra}`}
+      className={`flex h-10 w-10 flex-none items-center justify-center rounded-[9px] hover:bg-subtle disabled:pointer-events-none disabled:opacity-30 ${extra}`}
     >
       {children}
     </button>
@@ -228,7 +235,9 @@ export default function MailMessageView() {
         {actionBtn(
           () => spamMessage(message),
           "Signaler comme spam",
-          <ShieldAlert size={19} />
+          <ShieldAlert size={19} />,
+          // Sur téléphone : menu « Plus d'actions », Déplacer vers Spam.
+          "hidden sm:flex"
         )}
         {actionBtn(
           () => markRead(message, !message.read),
@@ -245,7 +254,27 @@ export default function MailMessageView() {
           />
         )}
         <div className="flex-1" />
-        {actionBtn(() => reply("reply"), "Répondre", <Reply size={19} />)}
+        {actionBtn(
+          () => openNeighbour(-1),
+          "Message précédent",
+          <ArrowUp size={19} />,
+          "",
+          !hasPrevious
+        )}
+        {actionBtn(
+          () => openNeighbour(1),
+          "Message suivant",
+          <ArrowDown size={19} />,
+          "",
+          !hasNext
+        )}
+        {/* Sur téléphone, le bouton Répondre est sous le message. */}
+        {actionBtn(
+          () => reply("reply"),
+          "Répondre",
+          <Reply size={19} />,
+          "hidden sm:flex"
+        )}
         {aiEnabled &&
           actionBtn(
             handleTranslate,
@@ -267,7 +296,8 @@ export default function MailMessageView() {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      {/* La clé remet la lecture en haut à chaque message. */}
+      <div key={message.id} className="flex-1 overflow-y-auto">
         <div className="flex max-w-[860px] flex-col gap-5 px-4 pt-6 sm:px-8">
           <h1 className="break-words font-title text-[1.6rem] font-semibold leading-tight">
             {message.subject || "(sans objet)"}

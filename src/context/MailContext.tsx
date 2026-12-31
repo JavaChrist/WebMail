@@ -29,6 +29,7 @@ import { apiJson } from "@/lib/mail/apiClient";
 import type { Settings } from "@/lib/settings";
 import { addBlockedSender } from "@/lib/mail/accountService";
 import { buildFromDraft, buildReply, type ReplyMode } from "@/lib/mail/compose";
+import { filterMessages, neighbour, type ListFilter } from "@/lib/mail/listFilter";
 import type { MessageAction } from "@/lib/mail/messageActions";
 import {
   countMessages,
@@ -87,9 +88,13 @@ interface MailContextValue {
   messagesLoading: boolean;
   searchTerm: string;
   setSearchTerm: (term: string) => void;
-  reloadMessages: () => Promise<void>;
+  reloadMessages: () => Promise<unknown>;
   hasMoreMessages: boolean;
-  loadMoreMessages: () => Promise<void>;
+  loadMoreMessages: () => Promise<unknown>;
+  listFilter: ListFilter;
+  setListFilter: (filter: ListFilter) => void;
+  /** Messages du dossier après filtrage, tels que la liste les affiche. */
+  listedMessages: MailMessage[];
 
   searchActive: boolean;
   searchResults: MailMessage[];
@@ -98,6 +103,10 @@ interface MailContextValue {
   selectedMessage: MailMessage | null;
   openMessage: (message: MailMessage) => void;
   closeMessage: () => void;
+  /** Ouvre le message au-dessus (-1) ou au-dessous (1) dans la liste affichée. */
+  openNeighbour: (step: -1 | 1) => Promise<void>;
+  hasPrevious: boolean;
+  hasNext: boolean;
   markRead: (targets: Targets, read: boolean) => Promise<void>;
   setStarred: (targets: Targets, starred: boolean) => Promise<void>;
   moveToFolder: (targets: Targets, folderId: string) => Promise<void>;
@@ -180,6 +189,14 @@ export function MailProvider({
   const messagesApi = useMailMessages(activeAccountId, selectedFolderId);
   const { reload: reloadMessages, patch: patchMessages } = messagesApi;
 
+  const [listFilter, setFilter] = useState<ListFilter>("all");
+  const [keptIds, setKeptIds] = useState<ReadonlySet<string>>(new Set());
+  const setListFilter = useCallback((filter: ListFilter) => {
+    setFilter(filter);
+    setKeptIds(new Set());
+  }, []);
+  useEffect(() => setListFilter("all"), [selectedFolderId, setListFilter]);
+
   const [searchTerm, setSearchTerm] = useState("");
   const searchApi = useMailSearch(searchTerm);
   const { refresh: refreshSearch, patch: patchSearch } = searchApi;
@@ -259,7 +276,10 @@ export function MailProvider({
     [activeAccountId, selectFolder, switchAccount]
   );
 
-  const closeMessage = useCallback(() => setSelectedMessage(null), []);
+  const closeMessage = useCallback(() => {
+    setSelectedMessage(null);
+    setKeptIds(new Set());
+  }, []);
 
   // ---------- Actions sur les messages ----------
 
@@ -275,8 +295,12 @@ export function MailProvider({
     [patchMessages, patchSearch]
   );
 
-  /** Messages affichés, pour savoir lequel suit celui qu'on retire. */
-  const visibleMessages = searchApi.active ? searchApi.results : messagesApi.messages;
+  const listedMessages = useMemo(
+    () => filterMessages(messagesApi.messages, listFilter, keptIds),
+    [messagesApi.messages, listFilter, keptIds]
+  );
+  /** Messages affichés, pour savoir lesquels entourent le message ouvert. */
+  const visibleMessages = searchApi.active ? searchApi.results : listedMessages;
   const openMessageRef = useRef<(message: MailMessage) => void>(() => undefined);
 
   /**
@@ -350,6 +374,7 @@ export function MailProvider({
   const openMessage = useCallback(
     (message: MailMessage) => {
       setSelectedMessage(message);
+      setKeptIds((prev) => new Set(prev).add(message.id));
       if (!message.read && markReadMode === "open") {
         setSelectedMessage({ ...message, read: true });
         act([message], "read");
@@ -360,6 +385,29 @@ export function MailProvider({
   useEffect(() => {
     openMessageRef.current = openMessage;
   }, [openMessage]);
+
+  const openId = selectedMessage?.id;
+  const previous = neighbour(visibleMessages, openId, -1);
+  const next = neighbour(visibleMessages, openId, 1);
+  // La liste arrive par pages : au bas de la dernière, on charge la suite.
+  const canLoadNext =
+    !searchApi.active &&
+    messagesApi.hasMore &&
+    visibleMessages.some((m) => m.id === openId);
+  const loadingNextRef = useRef(false);
+  const openNeighbour = async (step: -1 | 1) => {
+    const target = step < 0 ? previous : next;
+    if (target) return openMessage(target);
+    if (step < 0 || !canLoadNext || loadingNextRef.current) return;
+    loadingNextRef.current = true;
+    const list = await messagesApi.loadMore();
+    loadingNextRef.current = false;
+    // Un autre message a pu être ouvert, ou celui-ci fermé, pendant l'attente.
+    if (!list || selectedRef.current?.id !== openId) return;
+    const found = neighbour(filterMessages(list, listFilter, keptIds), openId, 1);
+    if (found) openMessageRef.current(found);
+    else showToast("Pas de message suivant parmi ceux chargés");
+  };
 
   // « Après 5 secondes » : le compte repart à chaque message ouvert. Un message
   // remis en non lu pendant sa lecture le reste.
@@ -722,6 +770,9 @@ export function MailProvider({
     messagesLoading: messagesApi.loading,
     hasMoreMessages: messagesApi.hasMore,
     loadMoreMessages: messagesApi.loadMore,
+    listFilter,
+    setListFilter,
+    listedMessages,
     searchTerm,
     setSearchTerm,
     reloadMessages,
@@ -733,6 +784,9 @@ export function MailProvider({
     selectedMessage,
     openMessage,
     closeMessage,
+    openNeighbour,
+    hasPrevious: !!previous,
+    hasNext: !!next || canLoadNext,
     markRead,
     setStarred,
     moveToFolder,
