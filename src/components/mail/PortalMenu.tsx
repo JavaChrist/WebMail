@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 interface PortalMenuProps {
@@ -14,7 +14,8 @@ interface PortalMenuProps {
 /**
  * Menu déroulant rendu dans un PORTAL (document.body, position fixed) pour ne
  * jamais être coupé par un conteneur en overflow. Se ferme au clic extérieur,
- * sur Échap, au scroll et au resize. Flip vers le haut si pas de place dessous.
+ * sur Échap, au resize et quand la page défile derrière lui. S'ouvre vers le haut
+ * s'il manque de place dessous, et défile lui-même s'il est trop long.
  */
 export default function PortalMenu({
   open,
@@ -23,7 +24,8 @@ export default function PortalMenu({
   width = 232,
   children,
 }: PortalMenuProps) {
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<React.CSSProperties | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) {
@@ -33,17 +35,22 @@ export default function PortalMenu({
     const rect = anchorRef.current?.getBoundingClientRect();
     if (!rect) return;
     const margin = 8;
-    const estHeight = 340;
-    let top = rect.bottom + 4;
-    if (top + estHeight > window.innerHeight - margin) {
-      top = Math.max(margin, rect.top - estHeight - 4);
-    }
+    const below = window.innerHeight - rect.bottom - 4 - margin;
+    const above = rect.top - 4 - margin;
+    const upward = below < 340 && above > below;
+    const maxHeight = Math.min(upward ? above : below, window.innerHeight * 0.7);
     let left = rect.right - width;
     if (left < margin) left = margin;
     if (left + width > window.innerWidth - margin) {
       left = window.innerWidth - margin - width;
     }
-    setPos({ top, left });
+    setPos({
+      left,
+      maxHeight,
+      ...(upward
+        ? { bottom: window.innerHeight - rect.top + 4 }
+        : { top: rect.bottom + 4 }),
+    });
   }, [open, anchorRef, width]);
 
   useEffect(() => {
@@ -54,11 +61,14 @@ export default function PortalMenu({
     const close = () => onClose();
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    const onScroll = (e: Event) => {
+      if (!menuRef.current?.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [open, onClose]);
 
@@ -68,16 +78,9 @@ export default function PortalMenu({
     <>
       <div className="fixed inset-0 z-[190]" onClick={onClose} />
       <div
-        style={{
-          position: "fixed",
-          top: pos.top,
-          left: pos.left,
-          width,
-          zIndex: 200,
-          maxHeight: "70vh",
-          overflowY: "auto",
-        }}
-        className="rounded-lg shadow-xl border py-1 text-sm bg-surface border-line text-ink"
+        ref={menuRef}
+        style={{ ...pos, width }}
+        className="fixed z-[200] overflow-y-auto overscroll-contain rounded-lg shadow-xl border py-1 text-sm bg-surface border-line text-ink"
         onClick={(e) => e.stopPropagation()}
       >
         {children}
