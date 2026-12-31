@@ -10,7 +10,7 @@ const DEFAULT_MODEL = "claude-sonnet-4-6";
 function instructions(action: AiAction, targetLang: string): string {
   switch (action) {
     case "translate":
-      return `Tu traduis en ${targetLang} les passages successifs d'un e-mail, fournis en JSON. Tiens compte de l'ensemble pour rester cohérent, et garde le sens, le registre et le ton.
+      return `Tu traduis en ${targetLang} les passages successifs d'un e-mail, fournis en JSON. Tiens compte de l'ensemble pour rester cohérent, et garde le sens, le registre et le ton. Emploie le vouvoiement, sauf si le texte est clairement familier.
 Un passage déjà en ${targetLang} est renvoyé à l'identique.`;
     case "correct":
       return `Tu corriges l'orthographe, la grammaire et la ponctuation des passages successifs d'un e-mail, fournis en JSON. Ne change ni le sens, ni la langue, ni le style, ni le choix des mots : seules les fautes sont corrigées.

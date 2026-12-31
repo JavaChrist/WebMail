@@ -322,7 +322,7 @@ export default function MailMessageView() {
               )}
               <span className="min-w-0 flex-1">
                 {translation.loading
-                  ? `Traduction en ${targetLang}…`
+                  ? `Traduction en ${targetLang}… ${translation.progress} %`
                   : `Traduit en ${targetLang} par l'assistant IA`}
               </span>
               <button
