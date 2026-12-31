@@ -1,9 +1,11 @@
-import { Inter } from "next/font/google";
+import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import AppShell from "./AppShell";
+import { THEME_SCRIPT } from "@/lib/theme";
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const title = Space_Grotesk({ subsets: ["latin"], variable: "--font-title" });
 
 export const metadata: Metadata = {
   title: "WebMail",
@@ -37,7 +39,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: "#1D2024",
 };
 
 export default function RootLayout({
@@ -46,8 +48,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="fr">
-      <body className={inter.className}>
+    // Le script ci-dessous modifie <html> avant React.
+    <html
+      lang="fr"
+      className={`${inter.variable} ${title.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="font-sans">
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <AppShell>{children}</AppShell>
       </body>
     </html>

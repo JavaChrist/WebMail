@@ -2,10 +2,13 @@
 
 import { useMemo, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
+import { useSettings } from "@/context/SettingsContext";
 import type { MailMessage } from "@/types/mail";
 import { buildMailDocument, hasRemoteImages } from "@/lib/mail/mailHtml";
-import { plainTextToHtml } from "@/lib/mail/text";
+import { htmlToPlainText, plainTextToHtml } from "@/lib/mail/text";
+
+const BAR_BUTTON =
+  "min-h-[36px] rounded-lg px-2.5 font-semibold text-accent-text hover:bg-subtle";
 
 /**
  * Corps d'un message, dans une iframe isolée : aucun script ne s'y exécute et
@@ -13,14 +16,25 @@ import { plainTextToHtml } from "@/lib/mail/text";
  * `key={message.id}` pour repartir images bloquées à chaque message.
  */
 export default function MailBody({ message }: { message: MailMessage }) {
-  const { isDarkMode } = useTheme();
-  const [showImages, setShowImages] = useState(false);
+  const { settings, update } = useSettings();
+  const { plainText, remoteImages, imageSenders } = settings.mail;
+  const sender = message.from.email.trim().toLowerCase();
+  const [accepted, setAccepted] = useState(false);
+  const showImages =
+    accepted ||
+    remoteImages === "always" ||
+    (remoteImages === "allowed" && imageSenders.includes(sender));
   const [height, setHeight] = useState(200);
   const observer = useRef<ResizeObserver | null>(null);
 
   const html =
-    message.contentHtml ||
-    plainTextToHtml(message.contentText || "(message vide)");
+    message.contentHtml && !plainText
+      ? message.contentHtml
+      : plainTextToHtml(
+          message.contentText ||
+            htmlToPlainText(message.contentHtml ?? "") ||
+            "(message vide)"
+        );
   const blocked = !showImages && hasRemoteImages(html);
   const document = useMemo(
     () => buildMailDocument(html, { remoteImages: showImages }),
@@ -46,23 +60,29 @@ export default function MailBody({ message }: { message: MailMessage }) {
   return (
     <div>
       {blocked && (
-        <div
-          className={`flex flex-wrap items-center gap-2 mb-3 px-3 py-2 rounded-lg text-sm ${
-            isDarkMode ? "bg-gray-800" : "bg-gray-100"
-          }`}
-        >
-          <ImageOff size={16} className="opacity-60 flex-shrink-0" />
-          <span className="flex-1 min-w-[12rem]">
-            Images distantes bloquées : elles peuvent signaler votre lecture à
-            l&apos;expéditeur.
+        <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] border py-1.5 pl-3.5 pr-1.5 text-[13px] text-muted">
+          <ImageOff size={17} className="flex-none" />
+          <span className="flex-[1_1_200px]">
+            Images externes bloquées pour éviter le pistage.
           </span>
           <button
             type="button"
-            onClick={() => setShowImages(true)}
-            className="font-medium text-blue-500 hover:underline"
+            onClick={() => setAccepted(true)}
+            className={BAR_BUTTON}
           >
-            Afficher les images
+            Afficher
           </button>
+          {remoteImages === "allowed" && sender && (
+            <button
+              type="button"
+              onClick={() =>
+                update("mail", { imageSenders: [...imageSenders, sender] })
+              }
+              className={BAR_BUTTON}
+            >
+              Toujours pour cet expéditeur
+            </button>
+          )}
         </div>
       )}
       <iframe

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import type { MailAccount, MailFolderNode } from "@/types/mail";
 import { DEFAULT_ACCOUNT_COLOR } from "@/lib/mail/constants";
 import MailFolderTree from "./MailFolderTree";
@@ -54,7 +53,6 @@ export default function MailAccountTree({
   onCreateFolder,
   onFolderContext,
 }: MailAccountTreeProps) {
-  const { isDarkMode } = useTheme();
   const [expanded, setExpanded] = useState(isActive);
 
   const orderedRoots = [...folderTree].sort((a, b) => {
@@ -67,9 +65,7 @@ export default function MailAccountTree({
   return (
     <div className="rounded-lg">
       <div
-        className={`group flex items-center gap-1.5 px-2 py-2 rounded-lg cursor-pointer ${
-          isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100"
-        }`}
+        className="group flex items-center gap-1.5 px-2 py-2 rounded-lg cursor-pointer hover:bg-subtle"
         onClick={() => {
           onSelectAccount();
           setExpanded(true);

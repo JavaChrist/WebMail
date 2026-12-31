@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@headlessui/react";
 import {
-  X,
+  ArrowLeft,
   Send,
   Paperclip,
   Bold,
@@ -18,16 +18,18 @@ import {
   Loader2,
   Check,
 } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { useSettings } from "@/context/SettingsContext";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { ComposeDraft } from "@/types/mail";
 import { apiJson } from "@/lib/mail/apiClient";
+import { addMissingContacts } from "@/lib/contacts";
 import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
 import {
   htmlToPlainText,
   isValidEmail,
+  mentionsAttachment,
   parseAddressList,
   plainTextToHtml,
 } from "@/lib/mail/text";
@@ -70,7 +72,6 @@ function fingerprint(d: ComposeDraft): string {
 }
 
 export default function MailComposeModal() {
-  const { isDarkMode } = useTheme();
   const {
     composeDraft,
     updateDraft,
@@ -82,6 +83,8 @@ export default function MailComposeModal() {
     discardDraft,
   } = useMail();
 
+  const { mail, ai, contacts } = useSettings().settings;
+
   useUnsavedWork(!!composeDraft);
 
   const [sending, setSending] = useState(false);
@@ -89,7 +92,6 @@ export default function MailComposeModal() {
   const [showCc, setShowCc] = useState(false);
   const [showBcc, setShowBcc] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
-  const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<string | null>(null);
 
@@ -143,11 +145,8 @@ export default function MailComposeModal() {
 
   if (!composeDraft) return null;
 
-  const inputClass = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-    isDarkMode
-      ? "bg-gray-800 text-white border-gray-700"
-      : "bg-white text-gray-900 border-gray-300"
-  }`;
+  const inputClass =
+    "min-h-[44px] min-w-0 flex-1 bg-transparent text-sm text-ink placeholder-muted outline-none";
 
   const exec = (command: string, value?: string) => {
     document.execCommand(command, false, value);
@@ -226,6 +225,17 @@ export default function MailComposeModal() {
       );
       return;
     }
+    if (
+      mail.attachmentReminder &&
+      !files.length &&
+      !forwarded.length &&
+      mentionsAttachment(htmlToPlainText(composeDraft.body)) &&
+      !window.confirm(
+        "Le message parle d'une pièce jointe, mais aucun fichier n'est joint. Envoyer quand même ?"
+      )
+    ) {
+      return;
+    }
     setSending(true);
     try {
       const attachments = await Promise.all(
@@ -253,6 +263,12 @@ export default function MailComposeModal() {
         await discardDraft(composeDraft.draftMessageId);
       }
       reloadMessages();
+      if (contacts.autoAdd) {
+        // Le message est parti : un échec ici ne doit pas laisser croire l'inverse.
+        addMissingContacts(recipients).catch((error) =>
+          console.error("Ajout aux contacts échoué:", error)
+        );
+      }
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Erreur lors de l'envoi",
@@ -264,7 +280,6 @@ export default function MailComposeModal() {
   };
 
   const runAiAction = async (action: "translate" | "correct" | "rephrase") => {
-    setAiMenuOpen(false);
     const el = editorRef.current;
     if (!el) return;
     const userHtml = stripSignature(el.innerHTML);
@@ -279,7 +294,7 @@ export default function MailComposeModal() {
       const { result } = await apiJson<{ result: string }>("/api/mail/ai", {
         text,
         action,
-        targetLang: "français",
+        targetLang: ai.targetLang,
       });
       setAiResult(result);
     } catch (error) {
@@ -303,425 +318,314 @@ export default function MailComposeModal() {
     setAiResult(null);
   };
 
-  const toolbarBtn = `p-1.5 rounded ${
-    isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-200"
-  }`;
+  const toolbarBtn =
+    "flex h-9 w-9 flex-none items-center justify-center rounded-lg hover:bg-subtle";
+
+  const line = (label: string, content: React.ReactNode, extra?: React.ReactNode) => (
+    <div className="flex items-center gap-3 border-b px-4 sm:px-6">
+      <label className="flex min-w-0 flex-1 items-center gap-3">
+        <span className="w-12 flex-none text-sm text-muted">{label}</span>
+        {content}
+      </label>
+      {extra}
+    </div>
+  );
+
+  const addressInput = (field: "to" | "cc" | "bcc", placeholder?: string) => (
+    <input
+      type="text"
+      value={composeDraft[field]}
+      onChange={(e) => updateDraft({ [field]: e.target.value })}
+      placeholder={placeholder}
+      spellCheck={false}
+      className={inputClass}
+    />
+  );
+
+  const tool = (title: string, icon: React.ReactNode, onClick: () => void) => (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className={toolbarBtn}
+    >
+      {icon}
+    </button>
+  );
+
+  const attachment = (
+    key: string,
+    icon: React.ReactNode,
+    label: string,
+    size: string,
+    onRemove: () => void
+  ) => (
+    <div
+      key={key}
+      className="flex items-center gap-2 rounded-[10px] border py-1 pl-3 pr-1 text-sm"
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="flex-none text-xs text-muted">{size}</span>
+      <button
+        type="button"
+        title="Retirer"
+        aria-label={`Retirer ${label}`}
+        onClick={onRemove}
+        className={toolbarBtn}
+      >
+        <Trash2 size={15} />
+      </button>
+    </div>
+  );
+
+  const aiActions = [
+    { action: "correct", label: "Corriger l'orthographe" },
+    { action: "rephrase", label: "Reformuler" },
+    { action: "translate", label: `Traduire en ${ai.targetLang}` },
+  ] as const;
 
   return (
     <Dialog open onClose={handleClose} className="relative z-[100]">
-      <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-      <div className="fixed inset-0 flex items-center justify-center p-4 max-sm:p-0">
-        <Dialog.Panel
-          className={`w-full max-w-3xl h-[85vh] flex flex-col rounded-xl shadow-2xl max-sm:max-w-none max-sm:h-[100dvh] max-sm:rounded-none max-sm:pt-safe ${
-            isDarkMode ? "bg-gray-900 text-gray-100" : "bg-white text-gray-900"
-          }`}
-        >
-          <div
-            className={`flex items-center justify-between px-4 py-3 border-b ${
-              isDarkMode ? "border-gray-800" : "border-gray-200"
-            }`}
-          >
-            <Dialog.Title className="font-semibold">Nouveau message</Dialog.Title>
+      {/* Pleine page : sur ordinateur, la barre des applications reste visible. */}
+      <div className="fixed inset-0 flex md:left-[76px]">
+        <Dialog.Panel className="flex h-[100dvh] w-full flex-col bg-surface pt-safe text-ink">
+          <header className="flex min-h-[60px] flex-none items-center gap-2 border-b px-2 sm:px-4">
             <button
               type="button"
               onClick={handleClose}
-              className={`p-1.5 rounded-lg ${
-                isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100"
-              }`}
+              title="Fermer (le texte commencé est enregistré en brouillon)"
+              aria-label="Fermer"
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-lg hover:bg-subtle"
             >
-              <X size={20} />
+              <ArrowLeft size={20} />
             </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div className="flex items-center gap-3">
-              <label className="w-12 text-sm opacity-60">De</label>
-              <select
-                value={composeDraft.accountId}
-                onChange={(e) => updateDraft({ accountId: e.target.value })}
-                className={inputClass}
-              >
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.displayName} &lt;{account.email}&gt;
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <label className="w-12 text-sm opacity-60">À</label>
-              <input
-                type="text"
-                value={composeDraft.to}
-                onChange={(e) => updateDraft({ to: e.target.value })}
-                placeholder="destinataire@exemple.com"
-                spellCheck={false}
-                className={inputClass}
-              />
-              <div className="flex gap-1 text-xs">
-                {!showCc && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCc(true)}
-                    className="opacity-60 hover:opacity-100"
-                  >
-                    Cc
-                  </button>
-                )}
-                {!showBcc && (
-                  <button
-                    type="button"
-                    onClick={() => setShowBcc(true)}
-                    className="opacity-60 hover:opacity-100"
-                  >
-                    Cci
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {showCc && (
-              <div className="flex items-center gap-3">
-                <label className="w-12 text-sm opacity-60">Cc</label>
-                <input
-                  type="text"
-                  value={composeDraft.cc}
-                  onChange={(e) => updateDraft({ cc: e.target.value })}
-                  spellCheck={false}
-                  className={inputClass}
-                />
-              </div>
-            )}
-
-            {showBcc && (
-              <div className="flex items-center gap-3">
-                <label className="w-12 text-sm opacity-60">Cci</label>
-                <input
-                  type="text"
-                  value={composeDraft.bcc}
-                  onChange={(e) => updateDraft({ bcc: e.target.value })}
-                  spellCheck={false}
-                  className={inputClass}
-                />
-              </div>
-            )}
-
-            <div className="flex items-center gap-3">
-              <label className="w-12 text-sm opacity-60">Objet</label>
-              <input
-                type="text"
-                value={composeDraft.subject}
-                onChange={(e) => updateDraft({ subject: e.target.value })}
-                placeholder="Objet du message"
-                spellCheck
-                lang="fr"
-                className={inputClass}
-              />
-            </div>
-
-            {/* Barre d'outils de l'éditeur enrichi */}
-            <div
-              className={`flex items-center gap-1 px-1 py-1 rounded-lg border ${
-                isDarkMode ? "border-gray-700" : "border-gray-300"
-              }`}
-            >
-              <button
-                type="button"
-                title="Gras"
-                onClick={() => exec("bold")}
-                className={toolbarBtn}
-              >
-                <Bold size={16} />
-              </button>
-              <button
-                type="button"
-                title="Italique"
-                onClick={() => exec("italic")}
-                className={toolbarBtn}
-              >
-                <Italic size={16} />
-              </button>
-              <button
-                type="button"
-                title="Souligné"
-                onClick={() => exec("underline")}
-                className={toolbarBtn}
-              >
-                <Underline size={16} />
-              </button>
-              <button
-                type="button"
-                title="Liste à puces"
-                onClick={() => exec("insertUnorderedList")}
-                className={toolbarBtn}
-              >
-                <List size={16} />
-              </button>
-              <button
-                type="button"
-                title="Insérer un lien"
-                onClick={() => {
-                  const url = window.prompt("URL du lien :", "https://");
-                  if (url) exec("createLink", url);
-                }}
-                className={toolbarBtn}
-              >
-                <Link2 size={16} />
-              </button>
-
-              <span
-                className={`mx-1 w-px h-5 ${
-                  isDarkMode ? "bg-gray-700" : "bg-gray-300"
-                }`}
-              />
-
-              {/* Assistant IA */}
-              <div className="relative">
-                <button
-                  type="button"
-                  title="Assistant IA"
-                  disabled={aiLoading}
-                  onClick={() => setAiMenuOpen((v) => !v)}
-                  className={`${toolbarBtn} text-violet-500 disabled:opacity-50`}
-                >
-                  {aiLoading ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Sparkles size={16} />
-                  )}
-                </button>
-                {aiMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setAiMenuOpen(false)}
-                    />
-                    <div
-                      className={`absolute z-20 left-0 top-9 w-52 rounded-lg shadow-lg border py-1 text-sm ${
-                        isDarkMode
-                          ? "bg-gray-800 border-gray-700 text-gray-100"
-                          : "bg-white border-gray-200 text-gray-900"
-                      }`}
-                    >
-                      <div className="px-3 py-1.5 text-xs font-semibold opacity-60">
-                        Assistant IA
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => runAiAction("correct")}
-                        className={`w-full text-left px-3 py-1.5 ${
-                          isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-100"
-                        }`}
-                      >
-                        Corriger l&apos;orthographe
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => runAiAction("rephrase")}
-                        className={`w-full text-left px-3 py-1.5 ${
-                          isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-100"
-                        }`}
-                      >
-                        Reformuler
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => runAiAction("translate")}
-                        className={`w-full text-left px-3 py-1.5 ${
-                          isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-100"
-                        }`}
-                      >
-                        Traduire en français
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Éditeur enrichi (contentEditable) — signature pré-insérée */}
-            <div
-              ref={attachEditor}
-              contentEditable
-              spellCheck
-              lang="fr"
-              suppressContentEditableWarning
-              onInput={(e) =>
-                updateDraft({
-                  body: (e.currentTarget as HTMLDivElement).innerHTML,
-                })
-              }
-              data-placeholder="Votre message..."
-              className={`w-full min-h-[240px] p-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 overflow-y-auto ${
-                isDarkMode
-                  ? "bg-gray-800 text-white border-gray-700"
-                  : "bg-white text-gray-900 border-gray-300"
-              }`}
-            />
-
-            {/* Aperçu du résultat de l'assistant IA */}
-            {aiResult !== null && (
-              <div
-                className={`rounded-lg border p-3 ${
-                  isDarkMode
-                    ? "border-violet-500/40 bg-violet-500/10"
-                    : "border-violet-300 bg-violet-50"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 mb-2 text-xs font-semibold text-violet-500">
-                  <Sparkles size={14} />
-                  Proposition de l&apos;assistant IA
-                </div>
-                <div className="text-sm whitespace-pre-wrap max-h-48 overflow-y-auto">
-                  {aiResult}
-                </div>
-                <div className="flex justify-end gap-2 mt-3">
-                  <button
-                    type="button"
-                    onClick={() => setAiResult(null)}
-                    className={`px-3 py-1.5 rounded-lg text-xs ${
-                      isDarkMode
-                        ? "bg-gray-800 hover:bg-gray-700"
-                        : "bg-gray-100 hover:bg-gray-200"
-                    }`}
-                  >
-                    Ignorer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={applyAiResult}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-violet-600 hover:bg-violet-700 text-white"
-                  >
-                    <Check size={14} />
-                    Remplacer le texte
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Pièces jointes */}
-            <div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  addFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm border ${
-                  isDarkMode
-                    ? "border-gray-700 hover:bg-gray-800"
-                    : "border-gray-300 hover:bg-gray-100"
-                }`}
-              >
-                <Paperclip size={16} />
-                Joindre un fichier
-              </button>
-
-              {forwarded.length > 0 && (
-                <div
-                  className={`mt-2 flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm ${
-                    isDarkMode ? "bg-gray-800" : "bg-gray-100"
-                  }`}
-                >
-                  <Forward size={14} className="opacity-60 flex-shrink-0" />
-                  <span className="truncate flex-1">
-                    Du message d&apos;origine :{" "}
-                    {forwarded.map((a) => a.filename).join(", ")}
-                  </span>
-                  <button
-                    type="button"
-                    title="Retirer"
-                    onClick={() =>
-                      updateDraft({
-                        forwardMessageId: undefined,
-                        forwardAttachments: undefined,
-                      })
-                    }
-                    className="p-1 rounded hover:bg-black/10 flex-shrink-0"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              )}
-
-              {files.length > 0 && (
-                <div className="mt-2 space-y-1">
-                  {files.map((f, i) => (
-                    <div
-                      key={`${f.name}-${i}`}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm ${
-                        isDarkMode ? "bg-gray-800" : "bg-gray-100"
-                      }`}
-                    >
-                      <Paperclip size={14} className="opacity-60 flex-shrink-0" />
-                      <span className="truncate flex-1">{f.name}</span>
-                      <span className="text-xs opacity-50 flex-shrink-0">
-                        {formatBytes(f.size)}
-                      </span>
-                      <button
-                        type="button"
-                        title="Retirer"
-                        onClick={() => removeFile(i)}
-                        className="p-1 rounded hover:bg-black/10 flex-shrink-0"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  ))}
-                  <div
-                    className={`text-xs px-1 ${tooLarge ? "text-red-500" : "opacity-50"}`}
-                  >
-                    Total : {formatBytes(totalSize)} / {MAX_ATTACHMENTS_MB} Mo
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div
-            className={`flex flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t ${
-              isDarkMode ? "border-gray-800" : "border-gray-200"
-            }`}
-          >
+            {/* Sur téléphone, les boutons prennent toute la place du titre. */}
+            <span className="flex-1 sm:hidden" />
+            <Dialog.Title className="sr-only min-w-0 truncate font-title text-lg font-semibold sm:not-sr-only sm:flex-1 sm:truncate">
+              {composeDraft.subject || "Nouveau courriel"}
+            </Dialog.Title>
             <button
               type="button"
               onClick={handleDiscard}
-              className={`px-4 py-2 rounded-lg text-sm ${
-                isDarkMode ? "bg-gray-800 hover:bg-gray-700" : "bg-gray-100 hover:bg-gray-200"
-              }`}
+              title="Abandonner"
+              aria-label="Abandonner"
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-red-500"
             >
-              Abandonner
+              <Trash2 size={18} />
             </button>
             <button
               type="button"
               onClick={storeDraft}
               disabled={savingDraft || sending}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50 ${
-                isDarkMode
-                  ? "bg-gray-800 hover:bg-gray-700"
-                  : "bg-gray-100 hover:bg-gray-200"
-              }`}
+              title="Enregistrer comme brouillon"
+              aria-label="Enregistrer comme brouillon"
+              className="flex min-h-[44px] flex-none items-center gap-2 rounded-[10px] px-3 text-sm font-medium hover:bg-subtle disabled:opacity-50"
             >
-              <FileText size={16} />
-              {savingDraft ? "Enregistrement..." : "Enregistrer comme brouillon"}
+              <FileText size={18} />
+              <span className="hidden sm:inline">
+                {savingDraft ? "Enregistrement…" : "Brouillon"}
+              </span>
             </button>
             <button
               type="button"
               onClick={handleSend}
               disabled={sending}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+              className="flex min-h-[44px] flex-none items-center gap-2 rounded-[10px] bg-accent px-[18px] text-sm font-semibold text-white hover:bg-accent-strong disabled:opacity-50"
             >
-              <Send size={16} />
-              {sending ? "Envoi..." : "Envoyer"}
+              <Send size={17} />
+              {sending ? "Envoi…" : "Envoyer"}
             </button>
+          </header>
+
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+            <div className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
+              {line(
+                "De",
+                <select
+                  value={composeDraft.accountId}
+                  onChange={(e) => updateDraft({ accountId: e.target.value })}
+                  className={`${inputClass} [&>option]:bg-surface`}
+                >
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.displayName} &lt;{account.email}&gt;
+                    </option>
+                  ))}
+                </select>
+              )}
+              {line(
+                "À",
+                addressInput("to", "destinataire@exemple.com"),
+                <span className="flex flex-none text-[13px] font-medium text-muted">
+                  {!showCc && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCc(true)}
+                      className="min-h-[40px] rounded-lg px-2 hover:bg-subtle"
+                    >
+                      Cc
+                    </button>
+                  )}
+                  {!showBcc && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBcc(true)}
+                      className="min-h-[40px] rounded-lg px-2 hover:bg-subtle"
+                    >
+                      Cci
+                    </button>
+                  )}
+                </span>
+              )}
+              {showCc && line("Cc", addressInput("cc"))}
+              {showBcc && line("Cci", addressInput("bcc"))}
+              {line(
+                "Objet",
+                <input
+                  type="text"
+                  value={composeDraft.subject}
+                  onChange={(e) => updateDraft({ subject: e.target.value })}
+                  placeholder="Objet du message"
+                  spellCheck
+                  lang="fr"
+                  className={`${inputClass} font-medium`}
+                />
+              )}
+
+              <div
+                role="toolbar"
+                aria-label="Mise en forme"
+                className="sticky top-0 z-10 flex flex-none items-center gap-0.5 overflow-x-auto border-b bg-surface px-2 py-1 sm:px-4"
+              >
+                {tool("Gras", <Bold size={17} />, () => exec("bold"))}
+                {tool("Italique", <Italic size={17} />, () => exec("italic"))}
+                {tool("Souligné", <Underline size={17} />, () => exec("underline"))}
+                {tool("Liste à puces", <List size={17} />, () =>
+                  exec("insertUnorderedList")
+                )}
+                {tool("Insérer un lien", <Link2 size={17} />, () => {
+                  const url = window.prompt("URL du lien :", "https://");
+                  if (url) exec("createLink", url);
+                })}
+                <span className="mx-1 h-5 w-px flex-none bg-line" />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex h-9 flex-none items-center gap-2 rounded-lg px-2.5 text-sm hover:bg-subtle"
+                >
+                  <Paperclip size={17} />
+                  Joindre
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    addFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+
+              {(files.length > 0 || forwarded.length > 0) && (
+                <div className="flex max-w-[620px] flex-col gap-1.5 px-4 pt-4 sm:px-6">
+                  {forwarded.length > 0 &&
+                    attachment(
+                      "origine",
+                      <Forward size={15} className="flex-none text-muted" />,
+                      `Du message d'origine : ${forwarded.map((a) => a.filename).join(", ")}`,
+                      "",
+                      () =>
+                        updateDraft({
+                          forwardMessageId: undefined,
+                          forwardAttachments: undefined,
+                        })
+                    )}
+                  {files.map((f, i) =>
+                    attachment(
+                      `${f.name}-${i}`,
+                      <Paperclip size={15} className="flex-none text-muted" />,
+                      f.name,
+                      formatBytes(f.size),
+                      () => removeFile(i)
+                    )
+                  )}
+                  {files.length > 0 && (
+                    <p className={`text-xs ${tooLarge ? "text-red-500" : "text-muted"}`}>
+                      Total : {formatBytes(totalSize)} sur {MAX_ATTACHMENTS_MB} Mo
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Éditeur enrichi (contentEditable), signature pré-insérée */}
+              <div
+                ref={attachEditor}
+                contentEditable
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Message"
+                spellCheck
+                lang="fr"
+                suppressContentEditableWarning
+                onInput={(e) => updateDraft({ body: e.currentTarget.innerHTML })}
+                className="min-h-[240px] w-full flex-1 px-4 py-5 text-[15px] leading-relaxed outline-none sm:px-6"
+              />
+            </div>
+
+            {ai.enabled && (
+              <aside
+                aria-label="Assistant IA"
+                className="flex flex-none flex-col gap-2 border-t p-4 lg:w-[300px] lg:overflow-y-auto lg:border-l lg:border-t-0 lg:p-5"
+              >
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
+                  {aiLoading ? (
+                    <Loader2 size={17} className="animate-spin text-accent-text" />
+                  ) : (
+                    <Sparkles size={17} className="text-accent-text" />
+                  )}
+                  Assistant IA
+                </h3>
+                <div className="flex flex-wrap gap-2 lg:flex-col">
+                  {aiActions.map(({ action, label }) => (
+                    <button
+                      key={action}
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={() => runAiAction(action)}
+                      className="min-h-[42px] rounded-[10px] border px-3.5 text-left text-sm hover:bg-subtle disabled:opacity-50"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {aiResult !== null && (
+                  <div className="rounded-xl bg-accent-soft p-3.5">
+                    <div className="whitespace-pre-wrap text-sm">{aiResult}</div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={applyAiResult}
+                        className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-semibold text-white hover:bg-accent-strong"
+                      >
+                        <Check size={15} />
+                        Remplacer le texte
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiResult(null)}
+                        className="min-h-[38px] rounded-lg px-3 text-[13px] font-medium hover:bg-subtle"
+                      >
+                        Ignorer
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </aside>
+            )}
           </div>
         </Dialog.Panel>
       </div>

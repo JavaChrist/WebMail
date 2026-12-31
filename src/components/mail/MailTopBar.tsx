@@ -1,163 +1,110 @@
 "use client";
 
-import Link from "next/link";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
-import {
-  PanelLeftClose,
-  Mail,
-  Calendar,
-  Users,
-  Search,
-  X,
-  RefreshCw,
-  Settings,
-  LogOut,
-} from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
-import { useMail } from "@/context/MailContext";
-import { auth } from "@/config/firebase";
-import AppNavMenu from "@/components/AppNavMenu";
+import { PanelLeft, RefreshCw, Search, X } from "lucide-react";
+import { format, isToday } from "date-fns";
+import { fr } from "date-fns/locale";
+import { useMail, type MailViewMode } from "@/context/MailContext";
 
-interface MailTopBarProps {
+const LAYOUTS: { mode: MailViewMode; label: string }[] = [
+  { mode: "right", label: "Verticale" },
+  { mode: "bottom", label: "Horizontale" },
+  { mode: "list", label: "Liste" },
+];
+
+export default function MailTopBar({
+  onToggleSidebar,
+}: {
   onToggleSidebar: () => void;
-}
-
-export default function MailTopBar({ onToggleSidebar }: MailTopBarProps) {
-  const { isDarkMode } = useTheme();
-  const router = useRouter();
+}) {
   const {
     searchTerm,
     setSearchTerm,
+    closeMessage,
     syncing,
     syncAccounts,
-    totalUnread,
+    activeAccount,
+    viewMode,
+    setViewMode,
   } = useMail();
 
-  const handleLogout = async () => {
-    try {
-      await auth.signOut();
-      router.push("/login");
-    } catch (error) {
-      console.error("Erreur lors de la déconnexion:", error);
-    }
-  };
-
-  const iconBtn = `p-2 rounded-lg transition-colors ${
-    isDarkMode ? "hover:bg-gray-800 text-gray-300" : "hover:bg-gray-100 text-gray-600"
-  }`;
+  const lastSync = activeAccount?.lastSyncAt;
+  const syncLabel = syncing
+    ? "Mise à jour…"
+    : lastSync
+    ? `À jour, ${format(lastSync, isToday(lastSync) ? "HH:mm" : "d MMM HH:mm", { locale: fr })}`
+    : "Actualiser";
 
   return (
-    <header
-      className={`flex items-center gap-1 sm:gap-2 min-h-[3.5rem] px-2 sm:px-3 pt-safe border-b flex-shrink-0 ${
-        isDarkMode
-          ? "bg-gray-900 border-gray-800 text-gray-100"
-          : "bg-white border-gray-200 text-gray-900"
-      }`}
-    >
-      {/* Gauche : menu de navigation de l'application (hamburger, composant partagé) */}
-      <AppNavMenu className={iconBtn} />
-
-      {/* Contrôle distinct : replier / déplier la liste des dossiers */}
+    <header className="flex min-h-[60px] flex-none items-center gap-1 border-b bg-surface px-2 py-2 sm:gap-2 md:px-4">
       <button
         type="button"
         onClick={onToggleSidebar}
-        title="Replier / déplier les dossiers"
-        aria-label="Replier ou déplier le panneau des dossiers"
-        className={iconBtn}
+        title="Afficher ou replier les dossiers"
+        aria-label="Afficher ou replier les dossiers"
+        className="flex h-11 w-11 flex-none items-center justify-center rounded-lg text-muted hover:bg-subtle"
       >
-        <PanelLeftClose size={20} />
+        <PanelLeft size={20} />
       </button>
 
-      <Link href="/app" className="flex items-center gap-2 mr-1">
-        <Image
-          src="/icone/logo96.png"
-          alt="WebMail"
-          width={28}
-          height={28}
-          className="rounded"
-          priority
+      <label className="flex min-h-[44px] min-w-0 max-w-[620px] flex-1 items-center gap-2.5 rounded-[10px] bg-subtle px-3.5 text-muted focus-within:ring-2 focus-within:ring-accent-text">
+        <Search size={18} className="flex-none" />
+        <input
+          type="text"
+          value={searchTerm}
+          onChange={(e) => {
+            // Un message ouvert cacherait les résultats en disposition « Liste ».
+            if (!searchTerm) closeMessage();
+            setSearchTerm(e.target.value);
+          }}
+          aria-label="Rechercher dans tous les comptes"
+          placeholder="Rechercher dans tous les comptes"
+          className="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder-muted outline-none"
         />
-        <span className="hidden sm:inline font-bold text-lg tracking-tight">
-          WebMail
-        </span>
-      </Link>
+        {searchTerm && (
+          <button
+            type="button"
+            aria-label="Effacer la recherche"
+            onClick={() => setSearchTerm("")}
+            className="flex-none hover:text-ink"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </label>
 
-      {/* Navigation modules (masqués sur mobile : disponibles dans le menu hamburger) */}
-      <nav className="hidden md:flex items-center gap-0.5 ml-1">
-        <Link href="/email" title="Emails" className={`relative ${iconBtn} text-blue-600`}>
-          <Mail size={20} />
-          {totalUnread > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />
-          )}
-        </Link>
-        <Link href="/calendar" title="Calendrier" className={iconBtn}>
-          <Calendar size={20} />
-        </Link>
-        <Link href="/contacts" title="Contacts" className={iconBtn}>
-          <Users size={20} />
-        </Link>
-      </nav>
+      <div className="hidden flex-1 lg:block" />
 
-      {/* Recherche centrale */}
-      <div className="flex-1 flex justify-center px-2">
-        <div className="relative w-full max-w-2xl">
-          <Search
-            size={16}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none"
-          />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Rechercher parmi les courriels"
-            className={`w-full pl-10 pr-9 py-2 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              isDarkMode
-                ? "bg-gray-800 placeholder-gray-500"
-                : "bg-gray-100 placeholder-gray-400"
+      <div
+        role="group"
+        aria-label="Disposition"
+        className="hidden flex-none gap-0.5 rounded-[11px] bg-subtle p-[3px] lg:flex"
+      >
+        {LAYOUTS.map(({ mode, label }) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={viewMode === mode}
+            onClick={() => setViewMode(mode)}
+            className={`min-h-[36px] rounded-lg px-3 text-[13px] font-medium ${
+              viewMode === mode ? "bg-surface text-ink" : "text-muted hover:text-ink"
             }`}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              title="Effacer la recherche"
-              aria-label="Effacer la recherche"
-              onClick={() => setSearchTerm("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 opacity-50 hover:opacity-100"
-            >
-              <X size={16} />
-            </button>
-          )}
-        </div>
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* Droite : actions globales (réduites sur mobile ; le reste est dans le menu) */}
-      <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={syncAccounts}
-          disabled={syncing}
-          title="Synchroniser"
-          className={`${iconBtn} ${syncing ? "opacity-50" : ""}`}
-        >
-          <RefreshCw size={20} className={syncing ? "animate-spin" : ""} />
-        </button>
-        <Link
-          href="/email/accounts"
-          title="Comptes & signatures"
-          className={iconBtn}
-        >
-          <Settings size={20} />
-        </Link>
-        <button
-          type="button"
-          onClick={handleLogout}
-          title="Déconnexion"
-          className={`hidden md:inline-flex ${iconBtn} hover:text-red-500`}
-        >
-          <LogOut size={20} />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={syncAccounts}
+        disabled={syncing}
+        title="Relever toutes les boîtes"
+        aria-label={syncLabel}
+        className="flex h-11 min-w-[44px] flex-none items-center justify-center gap-2 rounded-lg px-2 text-[13px] text-muted hover:bg-subtle"
+      >
+        <RefreshCw size={17} className={syncing ? "animate-spin" : ""} />
+        <span className="hidden whitespace-nowrap xl:inline">{syncLabel}</span>
+      </button>
     </header>
   );
 }

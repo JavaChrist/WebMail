@@ -3,6 +3,7 @@ import {
   htmlToPlainText,
   isPreviewable,
   isValidEmail,
+  mentionsAttachment,
   parseAddressList,
   plainTextToHtml,
 } from "@/lib/mail/text";
@@ -40,5 +41,10 @@ describe("texte", () => {
     expect(isPreviewable("image/png")).toBe(true);
     expect(isPreviewable("image/svg+xml")).toBe(false);
     expect(isPreviewable("text/html")).toBe(false);
+  });
+
+  it("repère une pièce jointe annoncée dans le texte", () => {
+    expect(mentionsAttachment("Voici le devis en pièce jointe.")).toBe(true);
+    expect(mentionsAttachment("Bonjour, à demain.")).toBe(false);
   });
 });

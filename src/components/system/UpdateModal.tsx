@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { Dialog } from "@headlessui/react";
-import { useTheme } from "@/context/ThemeContext";
 import { useHasUnsavedWork } from "@/hooks/useUnsavedWork";
 import { APP_VERSION, isNewVersion } from "@/lib/appVersion";
 
@@ -21,7 +20,6 @@ const CHECK_INTERVAL_MS = 60_000;
  * version encore plus récente sort. Rouvrir WebMail charge la dernière version.
  */
 export default function UpdateModal() {
-  const { isDarkMode } = useTheme();
   const hasUnsavedWork = useHasUnsavedWork();
   const [latest, setLatest] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<string | null>(null);
@@ -69,19 +67,13 @@ export default function UpdateModal() {
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <Dialog.Panel
-          className={`w-full max-w-md rounded-2xl border p-6 shadow-xl ${
-            isDarkMode
-              ? "bg-gray-800 border-gray-700 text-white"
-              : "bg-white border-gray-200 text-gray-900"
-          }`}
+          className="w-full max-w-md rounded-2xl border p-6 shadow-xl bg-surface border-line text-ink"
         >
           <Dialog.Title className="text-lg font-semibold">
             Nouvelle version disponible
           </Dialog.Title>
           <Dialog.Description
-            className={`mt-2 text-sm leading-6 ${
-              isDarkMode ? "text-gray-300" : "text-gray-600"
-            }`}
+            className="mt-2 text-sm leading-6 text-muted"
           >
             Mettez à jour pour profiter des dernières améliorations.
           </Dialog.Description>
@@ -90,11 +82,7 @@ export default function UpdateModal() {
               type="button"
               disabled={reloading}
               onClick={postpone}
-              className={`px-4 py-2 rounded-lg text-sm disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
-                isDarkMode
-                  ? "bg-gray-700 hover:bg-gray-600"
-                  : "bg-gray-100 hover:bg-gray-200"
-              }`}
+              className="px-4 py-2 rounded-lg text-sm disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-text bg-subtle hover:bg-line"
             >
               Plus tard
             </button>
@@ -105,7 +93,7 @@ export default function UpdateModal() {
                 setReloading(true);
                 window.location.reload();
               }}
-              className="px-4 py-2 rounded-lg text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              className="px-4 py-2 rounded-lg text-sm text-white bg-accent hover:bg-accent-strong disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-text"
             >
               {reloading ? "Mise à jour…" : "Mettre à jour"}
             </button>

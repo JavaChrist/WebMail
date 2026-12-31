@@ -3,7 +3,6 @@
 import { Search, RefreshCw, Paperclip } from "lucide-react";
 import { format, isToday } from "date-fns";
 import { fr } from "date-fns/locale";
-import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
 import { readStyle } from "./readStyle";
 import { SEARCH_DEPTH } from "@/hooks/mail/useMailSearch";
@@ -14,7 +13,6 @@ function formatDate(date: Date): string {
 }
 
 export default function MailSearchResults() {
-  const { isDarkMode } = useTheme();
   const {
     searchResults,
     searchLoading,
@@ -28,23 +26,17 @@ export default function MailSearchResults() {
 
   return (
     <div
-      className={`flex flex-col h-full border-r ${
-        isDarkMode
-          ? "bg-gray-900 border-gray-800 text-gray-100"
-          : "bg-white border-gray-200 text-gray-900"
-      }`}
+      className="flex flex-col h-full bg-surface text-ink"
     >
       <div
-        className={`flex items-center gap-2 px-4 py-2.5 border-b flex-shrink-0 ${
-          isDarkMode ? "border-gray-800" : "border-gray-200"
-        }`}
+        className="flex items-center gap-2 px-4 py-4 border-b flex-shrink-0"
       >
         <Search size={18} className="opacity-60 flex-shrink-0" />
         <div className="min-w-0">
-          <h2 className="font-semibold text-lg truncate leading-tight">
+          <h2 className="font-title font-semibold text-xl truncate leading-tight">
             Résultats de recherche
           </h2>
-          <p className="text-xs opacity-60 truncate">
+          <p className="text-xs text-muted truncate">
             {searchLoading
               ? "Recherche en cours…"
               : `${searchResults.length} résultat(s) pour « ${searchTerm.trim()} »`}
@@ -66,9 +58,7 @@ export default function MailSearchResults() {
           </div>
         ) : (
           <ul
-            className={
-              isDarkMode ? "divide-y divide-gray-800" : "divide-y divide-gray-100"
-            }
+            className="divide-y divide-line"
           >
             {searchResults.map((message) => {
               const isSelected = selectedMessage?.id === message.id;
@@ -80,26 +70,22 @@ export default function MailSearchResults() {
                   onClick={() =>
                     message.isDraft ? openDraft(message) : openMessage(message)
                   }
-                  className={`flex flex-col gap-1 px-4 py-3 cursor-pointer transition-colors ${
+                  className={`flex flex-col gap-1 px-4 py-[var(--row-y)] cursor-pointer transition-colors ${
                     isSelected
-                      ? isDarkMode
-                        ? "bg-blue-500/10"
-                        : "bg-blue-50"
-                      : isDarkMode
-                      ? "hover:bg-gray-800/60"
-                      : "hover:bg-gray-50"
+                      ? "bg-accent-soft"
+                      : "hover:bg-subtle"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`truncate text-sm ${
-                        readStyle(message.read, isDarkMode)
+                        readStyle(message.read)
                       }`}
                     >
                       {message.from.name || message.from.email || "(inconnu)"}
                     </span>
                     <span
-                        className={`flex-shrink-0 text-xs ${readStyle(message.read, isDarkMode)}`}
+                        className={`flex-shrink-0 text-xs ${readStyle(message.read)}`}
                       >
                       {formatDate(message.timestamp)}
                     </span>
@@ -110,34 +96,26 @@ export default function MailSearchResults() {
                     )}
                     <span
                       className={`truncate text-sm ${
-                        readStyle(message.read, isDarkMode)
+                        readStyle(message.read)
                       }`}
                     >
                       {message.subject || "(sans objet)"}
                     </span>
                   </div>
-                  <div className="truncate text-xs opacity-50">
+                  <div className="truncate text-[13px] text-muted">
                     {message.snippet}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     {account && (
                       <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                          isDarkMode
-                            ? "bg-gray-800 text-gray-300"
-                            : "bg-gray-100 text-gray-600"
-                        }`}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-subtle text-muted"
                       >
                         {account.displayName}
                       </span>
                     )}
                     {folderName && (
                       <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] ${
-                          isDarkMode
-                            ? "bg-gray-800 text-gray-400"
-                            : "bg-gray-100 text-gray-500"
-                        }`}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-subtle text-muted"
                       >
                         {folderName}
                       </span>

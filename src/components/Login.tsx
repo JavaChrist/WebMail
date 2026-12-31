@@ -78,7 +78,7 @@ export default function Login() {
 
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      router.push("/app");
+      router.push("/");
     } catch (err) {
       let errorMessage = "Une erreur est survenue lors de la connexion";
 
@@ -116,7 +116,7 @@ export default function Login() {
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
-      router.push("/app");
+      router.push("/");
     } catch (error) {
       let errorMessage =
         "Une erreur est survenue lors de la connexion avec Google";
@@ -146,7 +146,7 @@ export default function Login() {
   };
 
   return (
-    <div className="w-full max-w-md bg-gray-900 text-white p-8 rounded-lg shadow-lg">
+    <div className="w-full max-w-md bg-surface text-ink p-8 rounded-lg shadow-lg">
       <div className="flex justify-center mb-4">
         <Image
           src="/icone/logo192.png"
@@ -161,7 +161,7 @@ export default function Login() {
         <input
           type="email"
           placeholder="Email"
-          className="bg-gray-800 text-white border border-gray-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+          className="bg-subtle text-ink border border-line rounded-lg p-3 focus:ring-2 focus:ring-accent-text focus:outline-none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="off"
@@ -171,7 +171,7 @@ export default function Login() {
           <input
             type={showPassword ? "text" : "password"}
             placeholder="Mot de passe"
-            className="w-full bg-gray-800 text-white border border-gray-600 rounded-lg p-3 pr-12 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            className="w-full bg-subtle text-ink border border-line rounded-lg p-3 pr-12 focus:ring-2 focus:ring-accent-text focus:outline-none"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="off"
@@ -184,7 +184,7 @@ export default function Login() {
             aria-label={
               showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"
             }
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
           >
             {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
@@ -193,13 +193,13 @@ export default function Login() {
           type="button"
           onClick={handleResetPassword}
           disabled={resetting}
-          className="self-end text-sm text-blue-400 hover:text-blue-300 disabled:opacity-50"
+          className="self-end text-sm text-accent-text hover:text-accent-text disabled:opacity-50"
         >
           {resetting ? "Envoi en cours..." : "Mot de passe oublié ?"}
         </button>
         <button
           type="submit"
-          className="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition"
+          className="bg-accent text-white px-4 py-2 rounded-lg hover:bg-accent transition"
         >
           Se connecter
         </button>
@@ -213,11 +213,11 @@ export default function Login() {
       </button>
 
       {error && <p className="text-red-500 mt-4 text-center">{error}</p>}
-      {info && <p className="text-green-400 mt-4 text-center">{info}</p>}
+      {info && <p className="text-green-600 mt-4 text-center">{info}</p>}
 
-      <p className="mt-4 text-center text-gray-400">
+      <p className="mt-4 text-center text-muted">
         Pas encore de compte ?{" "}
-        <a href="/register" className="text-blue-400 hover:text-blue-300">
+        <a href="/register" className="text-accent-text hover:text-accent-text">
           S&apos;inscrire
         </a>
       </p>

@@ -1,0 +1,158 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+import type { Contact } from "@/components/contacts/ContactModal";
+import { db } from "@/config/firebase";
+import type { Settings } from "@/lib/settings";
+import type { MailAddress } from "@/types/mail";
+import { currentUid } from "./mail/apiClient";
+import { contactsToVcf, parseVcf } from "./vcard";
+import { saveBlob } from "./download";
+
+const COLLECTION = "contacts";
+/** Limite d'écritures d'un lot Firestore : 500. */
+const BATCH_SIZE = 400;
+
+export async function listContacts(): Promise<Contact[]> {
+  const snap = await getDocs(
+    query(collection(db, COLLECTION), where("userId", "==", currentUid()))
+  );
+  return snap.docs.map((d) => {
+    const data = d.data() as Partial<Contact>;
+    return {
+      id: d.id,
+      userId: data.userId,
+      nom: data.nom || "",
+      prenom: data.prenom || "",
+      email: data.email || "",
+      telephone: data.telephone || "",
+      entreprise: data.entreprise || "",
+      adresse: data.adresse || "",
+      codePostal: data.codePostal || "",
+      ville: data.ville || "",
+      notes: data.notes || "",
+      categorie: data.categorie || "other",
+    };
+  });
+}
+
+/** Crée ou modifie un contact ; renvoie le contact avec son identifiant. */
+export async function saveContact(contact: Contact): Promise<Contact> {
+  const now = new Date();
+  const { id, ...fields } = contact;
+  const data = { ...fields, userId: currentUid(), updatedAt: now };
+  if (id) {
+    await updateDoc(doc(db, COLLECTION, id), data);
+    return contact;
+  }
+  const ref = await addDoc(collection(db, COLLECTION), { ...data, createdAt: now });
+  return { ...contact, id: ref.id };
+}
+
+export async function deleteContact(id: string): Promise<void> {
+  await deleteDoc(doc(db, COLLECTION, id));
+}
+
+async function addContacts(contacts: Contact[]): Promise<void> {
+  const userId = currentUid();
+  const now = new Date();
+  for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
+    const batch = writeBatch(db);
+    for (const contact of contacts.slice(i, i + BATCH_SIZE)) {
+      batch.set(doc(collection(db, COLLECTION)), {
+        ...contact,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+  }
+}
+
+export function exportContacts(contacts: Contact[]): void {
+  saveBlob(new Blob([contactsToVcf(contacts)], { type: "text/vcard" }), "contacts.vcf");
+}
+
+/** Importe un fichier vCard ; réimporter le même fichier n'ajoute rien. */
+export async function importContacts(
+  file: File
+): Promise<{ added: number; skipped: number }> {
+  const parsed = parseVcf(await file.text());
+  if (!parsed.length) throw new Error("Aucun contact lisible dans ce fichier");
+  const keyOf = (c: Contact) =>
+    [c.nom, c.prenom, c.email].join("|").trim().toLowerCase();
+  const known = new Set((await listContacts()).map(keyOf));
+  const added = parsed.filter((c) => {
+    const key = keyOf(c);
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  await addContacts(added);
+  return { added: added.length, skipped: parsed.length - added.length };
+}
+
+/** « Camille Roussel » → prénom et nom ; sans nom, l'adresse sert de nom. */
+export function contactFromAddress({ name, email }: MailAddress): Contact {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  return {
+    prenom: words.length > 1 ? words[0] : "",
+    nom: words.length > 1 ? words.slice(1).join(" ") : words[0] ?? email.split("@")[0],
+    email: email.trim(),
+    telephone: "",
+    categorie: "other",
+  };
+}
+
+/** Ajoute les destinataires encore absents du carnet d'adresses. */
+export async function addMissingContacts(recipients: MailAddress[]): Promise<void> {
+  const known = new Set(
+    (await listContacts()).map((c) => c.email.trim().toLowerCase())
+  );
+  const missing = recipients.filter(({ email }) => {
+    const key = email.trim().toLowerCase();
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  await addContacts(missing.map(contactFromAddress));
+}
+
+export function contactName(
+  { nom, prenom }: Pick<Contact, "nom" | "prenom">,
+  format: Settings["contacts"]["nameFormat"]
+): string {
+  if (!prenom || !nom) return prenom || nom;
+  switch (format) {
+    case "last":
+      return `${nom} ${prenom}`;
+    case "lastComma":
+      return `${nom}, ${prenom}`;
+    default:
+      return `${prenom} ${nom}`;
+  }
+}
+
+/** Lien vers l'adresse postale, ou `null` si les cartes sont désactivées. */
+export function mapUrl(
+  { adresse, codePostal, ville }: Pick<Contact, "adresse" | "codePostal" | "ville">,
+  provider: Settings["contacts"]["maps"]
+): string | null {
+  const place = [adresse, [codePostal, ville].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
+  if (!place || provider === "none") return null;
+  const q = encodeURIComponent(place);
+  return provider === "osm"
+    ? `https://www.openstreetmap.org/search?query=${q}`
+    : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}

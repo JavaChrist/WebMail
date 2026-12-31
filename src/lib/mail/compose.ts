@@ -87,7 +87,9 @@ export function replyRecipients(
 export function buildReply(
   message: MailMessage,
   mode: ReplyMode,
-  mailboxes: OwnMailbox[]
+  mailboxes: OwnMailbox[],
+  /** Reprend le message d'origine dans une réponse (toujours dans un transfert). */
+  quoteOriginal = true
 ): ComposePrefill {
   const forward = mode === "forward";
   const date = format(message.timestamp, "d MMMM yyyy 'à' HH:mm", { locale: fr });
@@ -110,7 +112,7 @@ export function buildReply(
     accountId: message.accountId,
     ...(forward ? { to: "", cc: "" } : replyRecipients(message, mode as "reply" | "replyAll", mailboxes)),
     subject: prefixSubject(message.subject, forward),
-    body: `<br><br>${header}<br><br>${content}`,
+    body: forward || quoteOriginal ? `<br><br>${header}<br><br>${content}` : "",
     ...(forward
       ? files.length
         ? { forwardMessageId: message.id, forwardAttachments: files }

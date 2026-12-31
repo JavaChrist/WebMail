@@ -98,9 +98,7 @@ export default function ContactModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log("Formulaire soumis avec les données:", contact);
     if (!contact.nom) {
-      console.log("Le nom est manquant");
       return;
     }
     try {
@@ -123,7 +121,7 @@ export default function ContactModal({
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 bg-black bg-opacity-25" />
+          <div className="fixed inset-0 bg-black bg-opacity-40" />
         </Transition.Child>
 
         <div className="fixed inset-0 overflow-y-auto">
@@ -137,15 +135,15 @@ export default function ContactModal({
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 p-4 md:p-6 text-left align-middle shadow-xl transition-all">
+              <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface p-4 md:p-6 text-left align-middle shadow-xl transition-all">
                 <Dialog.Title
                   as="h3"
-                  className="text-lg md:text-xl font-medium leading-6 text-gray-900 dark:text-white flex justify-between items-center"
+                  className="text-lg md:text-xl font-medium leading-6 text-ink flex justify-between items-center"
                 >
                   {selectedContact ? "Modifier le contact" : "Nouveau contact"}
                   <button
                     onClick={onClose}
-                    className="text-gray-400 hover:text-gray-500 dark:hover:text-gray-300"
+                    className="text-muted hover:text-ink"
                   >
                     <X size={24} />
                   </button>
@@ -154,7 +152,7 @@ export default function ContactModal({
                 <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium text-ink">
                         Nom *
                       </label>
                       <input
@@ -164,11 +162,11 @@ export default function ContactModal({
                         onChange={(e) =>
                           setContact({ ...contact, nom: e.target.value })
                         }
-                        className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium text-ink">
                         Prénom
                       </label>
                       <input
@@ -177,14 +175,14 @@ export default function ContactModal({
                         onChange={(e) =>
                           setContact({ ...contact, prenom: e.target.value })
                         }
-                        className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium text-ink">
                         Email
                       </label>
                       <input
@@ -193,11 +191,11 @@ export default function ContactModal({
                         onChange={(e) =>
                           setContact({ ...contact, email: e.target.value })
                         }
-                        className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium text-ink">
                         Téléphone
                       </label>
                       <input
@@ -206,13 +204,13 @@ export default function ContactModal({
                         onChange={(e) =>
                           setContact({ ...contact, telephone: e.target.value })
                         }
-                        className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium text-ink">
                       Entreprise
                     </label>
                     <input
@@ -221,12 +219,12 @@ export default function ContactModal({
                       onChange={(e) =>
                         setContact({ ...contact, entreprise: e.target.value })
                       }
-                      className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium text-ink">
                       Adresse
                     </label>
                     <input
@@ -235,13 +233,13 @@ export default function ContactModal({
                       onChange={(e) =>
                         setContact({ ...contact, adresse: e.target.value })
                       }
-                      className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium text-ink">
                         Code postal
                       </label>
                       <input
@@ -250,11 +248,11 @@ export default function ContactModal({
                         onChange={(e) =>
                           setContact({ ...contact, codePostal: e.target.value })
                         }
-                        className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium text-ink">
                         Ville
                       </label>
                       <input
@@ -263,13 +261,13 @@ export default function ContactModal({
                         onChange={(e) =>
                           setContact({ ...contact, ville: e.target.value })
                         }
-                        className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium text-ink">
                       Catégorie
                     </label>
                     <select
@@ -280,7 +278,7 @@ export default function ContactModal({
                           categorie: e.target.value as ContactCategory,
                         })
                       }
-                      className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                     >
                       {Object.entries(contactCategories).map(([key, value]) => (
                         <option key={key} value={key}>
@@ -291,7 +289,7 @@ export default function ContactModal({
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium text-ink">
                       Notes
                     </label>
                     <textarea
@@ -300,7 +298,7 @@ export default function ContactModal({
                         setContact({ ...contact, notes: e.target.value })
                       }
                       rows={3}
-                      className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
                     />
                   </div>
 
@@ -317,13 +315,13 @@ export default function ContactModal({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
+                      className="px-4 py-2 text-sm font-medium text-ink bg-subtle hover:bg-line rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-line"
                     >
                       Annuler
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                      className="px-4 py-2 text-sm font-medium text-white bg-accent hover:bg-accent-strong rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-accent-text"
                     >
                       {selectedContact ? "Mettre à jour" : "Créer"}
                     </button>

@@ -11,7 +11,6 @@ import {
   Loader2,
   PlugZap,
 } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { auth } from "@/config/firebase";
 import type { MailAccount } from "@/types/mail";
@@ -60,7 +59,6 @@ export default function MailAccountModal({
   onDelete,
   onUnblock,
 }: MailAccountModalProps) {
-  const { isDarkMode } = useTheme();
   const [values, setValues] = useState<MailAccountFormValues>(empty);
   useUnsavedWork(isOpen);
   const [showPassword, setShowPassword] = useState(false);
@@ -123,18 +121,12 @@ export default function MailAccountModal({
     }
   };
 
-  const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-    isDarkMode
-      ? "bg-gray-700 text-white border-gray-600"
-      : "bg-white text-gray-900 border-gray-300"
-  }`;
+  const field = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-accent-text bg-surface text-ink border-line`;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[120] p-4 max-sm:p-0">
       <div
-        className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl p-6 max-sm:max-w-none max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:pt-safe max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] ${
-          isDarkMode ? "bg-gray-800 text-white" : "bg-white text-gray-900"
-        }`}
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl p-6 max-sm:max-w-none max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:pt-safe max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] bg-surface text-ink"
       >
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-xl font-semibold">
@@ -268,7 +260,7 @@ export default function MailAccountModal({
               type="button"
               onClick={handleTest}
               disabled={testing || !values.email || (!account && !values.password)}
-              className="flex items-center gap-1.5 text-sm font-medium text-blue-500 hover:underline disabled:opacity-40 disabled:no-underline"
+              className="flex items-center gap-1.5 text-sm font-medium text-accent-text hover:underline disabled:opacity-40 disabled:no-underline"
             >
               {testing ? <Loader2 size={16} className="animate-spin" /> : <PlugZap size={16} />}
               {testing ? "Test en cours…" : "Tester la connexion"}
@@ -301,7 +293,7 @@ export default function MailAccountModal({
                   type="button"
                   onClick={() => set("color", c)}
                   className={`w-7 h-7 rounded-full border-2 ${
-                    values.color === c ? "border-blue-500" : "border-transparent"
+                    values.color === c ? "border-accent-text" : "border-transparent"
                   }`}
                   style={{ backgroundColor: c }}
                 />
@@ -320,11 +312,7 @@ export default function MailAccountModal({
                 }}
                 disabled={!values.signature && !values.signatureData}
                 title="Vide uniquement le champ signature (ne supprime pas le compte)"
-                className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg disabled:opacity-40 ${
-                  isDarkMode
-                    ? "text-gray-300 hover:bg-gray-700"
-                    : "text-gray-600 hover:bg-gray-100"
-                }`}
+                className="flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg disabled:opacity-40 text-muted hover:bg-subtle"
               >
                 <Eraser size={14} />
                 Effacer la signature
@@ -351,9 +339,7 @@ export default function MailAccountModal({
                 {account.blockedSenders?.map((email) => (
                   <li
                     key={email}
-                    className={`flex items-center gap-1 pl-3 pr-1 py-1 rounded-full text-sm ${
-                      isDarkMode ? "bg-gray-700" : "bg-gray-100"
-                    }`}
+                    className="flex items-center gap-1 pl-3 pr-1 py-1 rounded-full text-sm bg-subtle"
                   >
                     {email}
                     <button
@@ -372,9 +358,7 @@ export default function MailAccountModal({
           )}
 
           <div
-            className={`flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 border-t ${
-              isDarkMode ? "border-gray-700" : "border-gray-200"
-            }`}
+            className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 border-t border-line"
           >
             <div>
               {account && onDelete && (
@@ -392,16 +376,14 @@ export default function MailAccountModal({
               <button
                 type="button"
                 onClick={onClose}
-                className={`px-4 py-2 rounded-lg ${
-                  isDarkMode ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-100 hover:bg-gray-200"
-                }`}
+                className="px-4 py-2 rounded-lg bg-subtle hover:bg-line"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                className="px-4 py-2 rounded-lg bg-accent text-white hover:bg-accent-strong disabled:opacity-50 flex items-center gap-2"
               >
                 <Save size={16} />
                 {saving ? "Enregistrement..." : "Enregistrer"}

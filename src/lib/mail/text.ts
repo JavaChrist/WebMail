@@ -71,3 +71,12 @@ export function isValidEmail(email: string): boolean {
 export function isPreviewable(contentType: string | undefined): boolean {
   return /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/i.test(contentType ?? "");
 }
+
+/**
+ * Vrai si le texte écrit annonce une pièce jointe. Le message cité dans une
+ * réponse ne compte pas : c'est l'autre qui parlait de la sienne.
+ */
+export function mentionsAttachment(text: string): boolean {
+  const written = text.split(/-{4,} Message (?:original|transféré) -{4,}/)[0];
+  return /pi[èe]ces?[ -]jointes?|ci[- ]joint|en annexe|\battached\b/i.test(written);
+}

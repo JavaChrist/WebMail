@@ -42,4 +42,9 @@ describe("destinataires d'une réponse", () => {
     const m = mail("c", "contact@moi.fr", ["contact@moi.fr"]);
     expect(replyRecipients(m, "replyAll", boxes).to).toBe("contact@moi.fr");
   });
+  it("peut répondre sans citer le message d'origine", () => {
+    const m = mail("c", "lea@x.fr", ["contact@moi.fr"], { contentText: "TEXTE-ORIGINAL" });
+    expect(JSON.stringify(buildReply(m, "reply", boxes))).toContain("TEXTE-ORIGINAL");
+    expect(JSON.stringify(buildReply(m, "reply", boxes, false))).not.toContain("TEXTE-ORIGINAL");
+  });
 });

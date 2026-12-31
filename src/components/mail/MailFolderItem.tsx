@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, MoreHorizontal, Trash2, FolderPlus } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import { FOLDER_ICONS } from "@/lib/mail/constants";
 import type { MailFolderNode } from "@/types/mail";
 import MailUnreadBadge from "./MailUnreadBadge";
@@ -37,7 +36,6 @@ export default function MailFolderItem({
   onDropMessage,
   onContextAction,
 }: MailFolderItemProps) {
-  const { isDarkMode } = useTheme();
   const [isDragOver, setIsDragOver] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({
@@ -93,15 +91,11 @@ export default function MailFolderItem({
     };
   }, [menuOpen]);
 
-  const menuClass = `rounded-lg shadow-lg border py-1 text-sm ${
-    isDarkMode
-      ? "bg-gray-800 border-gray-700 text-gray-100"
-      : "bg-white border-gray-200 text-gray-900"
-  }`;
+  const menuClass = `rounded-lg shadow-lg border py-1 text-sm bg-surface border-line text-ink`;
   const itemClass = (danger = false) =>
     `w-full flex items-center gap-2 text-left px-3 py-1.5 ${
       danger ? "text-red-500" : ""
-    } ${isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-100"}`;
+    } hover:bg-subtle`;
 
   return (
     <div
@@ -115,15 +109,11 @@ export default function MailFolderItem({
     >
       <div
         onClick={onSelect}
-        className={`group flex items-center gap-1.5 pr-2 py-1.5 rounded-lg cursor-pointer transition-colors ${
+        className={`group flex items-center gap-1.5 pr-2 min-h-[36px] rounded-lg cursor-pointer transition-colors ${
           selected
-            ? isDarkMode
-              ? "bg-blue-500/15 text-blue-300"
-              : "bg-blue-50 text-blue-700"
-            : isDarkMode
-            ? "hover:bg-gray-800"
-            : "hover:bg-gray-100"
-        } ${isDragOver ? "ring-2 ring-blue-400" : ""}`}
+            ? "bg-accent-soft text-accent-text"
+            : "hover:bg-subtle"
+        } ${isDragOver ? "ring-2 ring-accent-text" : ""}`}
       >
         <button
           type="button"
@@ -145,7 +135,7 @@ export default function MailFolderItem({
           className={`flex-shrink-0 ${selected ? "" : "opacity-70"}`}
         />
         <span
-          className={`flex-1 truncate text-sm ${selected ? "font-medium" : ""}`}
+          className={`flex-1 truncate text-sm ${selected ? "font-semibold" : ""}`}
         >
           {node.name}
         </span>
@@ -159,7 +149,8 @@ export default function MailFolderItem({
               else openMenu();
             }}
             title="Options du dossier"
-            className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded hover:bg-black/10"
+            // À la souris, visible au survol seulement ; toujours visible au doigt.
+            className="overflow-hidden rounded py-0.5 hover:bg-line [@media(hover:hover)]:w-0 [@media(hover:hover)]:focus-visible:w-[18px] [@media(hover:hover)]:group-hover:w-[18px]"
           >
             <MoreHorizontal size={14} />
           </button>
@@ -253,7 +244,7 @@ export default function MailFolderItem({
           )}
         <MailUnreadBadge
           count={unread}
-          className={selected ? "bg-blue-600" : ""}
+          className={selected ? "bg-accent" : ""}
         />
       </div>
     </div>

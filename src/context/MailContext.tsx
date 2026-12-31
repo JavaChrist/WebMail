@@ -23,11 +23,12 @@ import { useMailFolders } from "@/hooks/mail/useMailFolders";
 import { useMailMessages, type MessagePatch } from "@/hooks/mail/useMailMessages";
 import { useMailCompose } from "@/hooks/mail/useMailCompose";
 import { useMailQuota, type MailQuota } from "@/hooks/mail/useMailQuota";
-import { useMailViewMode, type MailViewMode } from "@/hooks/mail/useMailViewMode";
+import { useSettings } from "@/context/SettingsContext";
 import { useMailSearch } from "@/hooks/mail/useMailSearch";
 import { apiJson } from "@/lib/mail/apiClient";
+import type { Settings } from "@/lib/settings";
 import { addBlockedSender } from "@/lib/mail/accountService";
-import { buildFromDraft } from "@/lib/mail/compose";
+import { buildFromDraft, buildReply, type ReplyMode } from "@/lib/mail/compose";
 import type { MessageAction } from "@/lib/mail/messageActions";
 import {
   countMessages,
@@ -42,6 +43,10 @@ const AUTO_SYNC_MS = 5 * 60 * 1000;
 const STALE_MS = 2 * 60 * 1000;
 /** Passes enchaînées pour importer l'historique d'un compte. */
 const MAX_SYNC_PASSES = 20;
+/** Réglage « marquer comme lu après 5 secondes ». */
+const READ_DELAY_MS = 5000;
+
+export type MailViewMode = Settings["mail"]["layout"];
 
 /** Une action porte sur un message ou sur une sélection. */
 type Targets = MailMessage | MailMessage[];
@@ -106,6 +111,8 @@ interface MailContextValue {
   composeDraft: ComposeDraft | null;
   openCompose: (prefill?: ComposePrefill) => void;
   openDraft: (message: MailMessage) => void;
+  /** Ouvre une réponse ou un transfert du message. */
+  openReply: (message: MailMessage, mode: ReplyMode) => void;
   closeCompose: () => void;
   updateDraft: ReturnType<typeof useMailCompose>["updateDraft"];
   /** Enregistre le brouillon et ferme la fenêtre ; faux en cas d'échec. */
@@ -137,9 +144,18 @@ interface MailProviderProps {
   children: React.ReactNode;
   /** Message à ouvrir au chargement (lien « /email?emailId=… »). */
   initialMessageId?: string | null;
+  /** Adresse à qui écrire au chargement (lien « /email?to=… »). */
+  initialRecipient?: string | null;
 }
 
-export function MailProvider({ children, initialMessageId }: MailProviderProps) {
+export function MailProvider({
+  children,
+  initialMessageId,
+  initialRecipient,
+}: MailProviderProps) {
+  const { settings, update: updateSettings } = useSettings();
+  const { layout: viewMode, markRead: markReadMode, afterDelete, quoteOriginal } =
+    settings.mail;
   const {
     accounts,
     activeAccount,
@@ -171,7 +187,10 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
   const { draft: composeDraft, ...composeApi } = useMailCompose();
   const { openCompose: startCompose, closeCompose, updateDraft } = composeApi;
   const quotaApi = useMailQuota(activeAccountId);
-  const { viewMode, setViewMode } = useMailViewMode();
+  const setViewMode = useCallback(
+    (layout: MailViewMode) => updateSettings("mail", { layout }),
+    [updateSettings]
+  );
 
   const [selectedMessage, setSelectedMessage] = useState<MailMessage | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -256,6 +275,10 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
     [patchMessages, patchSearch]
   );
 
+  /** Messages affichés, pour savoir lequel suit celui qu'on retire. */
+  const visibleMessages = searchApi.active ? searchApi.results : messagesApi.messages;
+  const openMessageRef = useRef<(message: MailMessage) => void>(() => undefined);
+
   /**
    * Applique l'action à l'écran tout de suite, puis sur le serveur. En cas
    * d'échec, l'état réel est rechargé et l'erreur affichée.
@@ -286,7 +309,16 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
             adjustUnread(m.accountId, m.primaryFolderId, -1);
             if (targetFolderId) adjustUnread(m.accountId, targetFolderId, 1);
           });
+        const from = visibleMessages.findIndex((m) => m.id === selection?.id);
+        const next =
+          afterDelete === "next" && selection && ids.has(selection.id) && from >= 0
+            ? [
+                ...visibleMessages.slice(from + 1),
+                ...visibleMessages.slice(0, from).reverse(),
+              ].find((m) => !ids.has(m.id) && !m.isDraft)
+            : undefined;
         patchEverywhere(ids, null);
+        if (next) openMessageRef.current(next);
       }
 
       try {
@@ -304,6 +336,8 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
     },
     [
       selectedMessage,
+      visibleMessages,
+      afterDelete,
       adjustUnread,
       patchEverywhere,
       refreshSearch,
@@ -316,13 +350,36 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
   const openMessage = useCallback(
     (message: MailMessage) => {
       setSelectedMessage(message);
-      if (!message.read) {
+      if (!message.read && markReadMode === "open") {
         setSelectedMessage({ ...message, read: true });
         act([message], "read");
       }
     },
-    [act]
+    [act, markReadMode]
   );
+  useEffect(() => {
+    openMessageRef.current = openMessage;
+  }, [openMessage]);
+
+  // « Après 5 secondes » : le compte repart à chaque message ouvert. Un message
+  // remis en non lu pendant sa lecture le reste.
+  const actRef = useRef(act);
+  useEffect(() => {
+    actRef.current = act;
+  }, [act]);
+  const selectedRef = useRef(selectedMessage);
+  useEffect(() => {
+    selectedRef.current = selectedMessage;
+  }, [selectedMessage]);
+  const selectedId = selectedMessage?.id;
+  useEffect(() => {
+    if (!selectedId || markReadMode !== "delay") return;
+    const timer = setTimeout(() => {
+      const message = selectedRef.current;
+      if (message?.id === selectedId && !message.read) actRef.current([message], "read");
+    }, READ_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [selectedId, markReadMode]);
 
   const markRead = useCallback(
     async (targets: Targets, read: boolean) => {
@@ -438,6 +495,12 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
   const openDraft = useCallback(
     (message: MailMessage) => startCompose(message.accountId, buildFromDraft(message)),
     [startCompose]
+  );
+
+  const openReply = useCallback(
+    (message: MailMessage, mode: ReplyMode) =>
+      openCompose(buildReply(message, mode, accounts, quoteOriginal)),
+    [accounts, openCompose, quoteOriginal]
   );
 
   const saveDraft = useCallback(async () => {
@@ -603,14 +666,30 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
         } else {
           pendingRef.current = {
             folderId: message.primaryFolderId,
-            message: { ...message, read: true },
+            message: { ...message, read: message.read || markReadMode === "open" },
           };
           selectAccount(message.accountId);
         }
         openMessage(message);
       })
       .catch(() => showToast("Message introuvable", "error"));
-  }, [accountIds, activeAccountId, folders, openMessage, selectAccount, showToast]);
+  }, [
+    accountIds,
+    activeAccountId,
+    folders,
+    markReadMode,
+    openMessage,
+    selectAccount,
+    showToast,
+  ]);
+
+  const recipientRef = useRef(initialRecipient ?? null);
+  useEffect(() => {
+    const to = recipientRef.current;
+    if (!to || !activeAccountId) return;
+    recipientRef.current = null;
+    openCompose({ to });
+  }, [activeAccountId, openCompose]);
 
   const value: MailContextValue = {
     accounts,
@@ -667,6 +746,7 @@ export function MailProvider({ children, initialMessageId }: MailProviderProps) 
     composeDraft,
     openCompose,
     openDraft,
+    openReply,
     closeCompose,
     updateDraft,
     saveDraft,

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Calendar,
   dateFnsLocalizer,
@@ -17,34 +17,13 @@ import {
   updateDoc,
   deleteDoc,
   doc,
-  getDocs,
-  query,
-  where,
   Timestamp,
 } from "firebase/firestore";
 import { db, auth } from "@/config/firebase";
 import "../styles/calendar.css";
 import EventModal from "./EventModal";
-import { useTheme } from "@/context/ThemeContext";
-
-// Types pour les événements avec priorité
-interface CalendarEvent {
-  id: string;
-  title: string;
-  start: Date;
-  end: Date;
-  priority: "low" | "medium" | "high";
-  category: "meeting" | "task" | "reminder" | "personal" | "other";
-  description?: string;
-  userId?: string;
-}
-
-// 📌 Couleurs des priorités
-const priorityColors = {
-  low: "#22c55e", // vert
-  medium: "#eab308", // jaune
-  high: "#ef4444", // rouge
-};
+import { listEvents, PRIORITY_COLORS, type CalendarEvent } from "@/lib/events";
+import { useSettings } from "@/context/SettingsContext";
 
 // 📌 Icônes et labels des catégories
 const categories = {
@@ -57,13 +36,38 @@ const categories = {
 
 // 📌 Localisation française
 const locales = { fr };
-const localizer = dateFnsLocalizer({
-  format,
-  parse,
-  startOfWeek: (date: Date) => startOfWeek(date, { weekStartsOn: 1 }),
-  getDay,
-  locales,
-});
+const localizers = {
+  0: makeLocalizer(0),
+  1: makeLocalizer(1),
+};
+
+function makeLocalizer(weekStartsOn: 0 | 1) {
+  return dateFnsLocalizer({
+    format,
+    parse,
+    startOfWeek: (date: Date) => startOfWeek(date, { weekStartsOn }),
+    getDay,
+    locales,
+  });
+}
+
+/** « 09:00 », ou « 09:00 / 03:00 » avec un second fuseau horaire. */
+function gutterLabel(date: Date, zone: string): string {
+  const local = format(date, "HH:mm");
+  if (!zone) return local;
+  const other = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+  return `${local} / ${other}`;
+}
+
+function timeRange({ start, end }: { start: Date; end: Date }): string {
+  const sameDay = start.toDateString() === end.toDateString();
+  const pattern = sameDay ? "HH:mm" : "EEE d MMM HH:mm";
+  return `${format(start, pattern, { locale: fr })} - ${format(end, pattern, { locale: fr })}`;
+}
 
 // 📌 Traduction française complète
 const messages = {
@@ -73,7 +77,7 @@ const messages = {
   month: "Mois",
   week: "Semaine",
   day: "Jour",
-  agenda: "Agenda",
+  agenda: "Liste",
   date: "Date",
   time: "Heure",
   event: "Événement",
@@ -87,20 +91,8 @@ const messages = {
 
 // 📌 Formats personnalisés
 const formats = {
-  timeGutterFormat: (date: Date) => format(date, "HH:mm", { locale: fr }),
-  eventTimeRangeFormat: ({ start, end }: { start: Date; end: Date }) => {
-    const startDate = format(start, "EEEE dd MMMM", { locale: fr });
-    const endDate = format(end, "EEEE dd MMMM", { locale: fr });
-    const startTime = format(start, "HH:mm", { locale: fr });
-    const endTime = format(end, "HH:mm", { locale: fr });
-
-    // Si même jour, on n'affiche la date qu'une fois
-    if (startDate === endDate) {
-      return `${startDate}  |  ${startTime} - ${endTime}`;
-    }
-    // Sinon on affiche les deux dates
-    return `${startDate}  |  ${startTime} - ${endDate}  |  ${endTime}`;
-  },
+  // La colonne donne déjà le jour : on ne le répète que s'il change.
+  eventTimeRangeFormat: timeRange,
   dayRangeHeaderFormat: ({ start, end }: { start: Date; end: Date }) =>
     `${format(start, "dd MMMM", { locale: fr })} - ${format(end, "dd MMMM", {
       locale: fr,
@@ -111,21 +103,9 @@ const formats = {
   monthHeaderFormat: (date: Date) => format(date, "MMMM yyyy", { locale: fr }),
   // Formats pour l'agenda
   agendaDateFormat: (date: Date) =>
-    format(date, "eeee dd MMMM", { locale: fr }),
+    format(date, "EEE d MMM", { locale: fr }),
   agendaTimeFormat: (date: Date) => format(date, "HH:mm", { locale: fr }),
-  agendaTimeRangeFormat: ({ start, end }: { start: Date; end: Date }) => {
-    const startDate = format(start, "EEEE dd MMMM", { locale: fr });
-    const endDate = format(end, "EEEE dd MMMM", { locale: fr });
-    const startTime = format(start, "HH:mm", { locale: fr });
-    const endTime = format(end, "HH:mm", { locale: fr });
-
-    // Si même jour, on n'affiche la date qu'une fois
-    if (startDate === endDate) {
-      return `${startDate}  |  ${startTime} - ${endTime}`;
-    }
-    // Sinon on affiche les deux dates
-    return `${startDate}  |  ${startTime} - ${endDate}  |  ${endTime}`;
-  },
+  agendaTimeRangeFormat: timeRange,
   // Format pour les en-têtes de section dans l'agenda
   agendaHeaderFormat: ({ start, end }: { start: Date; end: Date }) =>
     `${format(start, "dd MMMM yyyy", { locale: fr })} - ${format(
@@ -156,29 +136,24 @@ const AgendaEventComponent = ({ event }: { event: CalendarEvent }) => {
   const Icon = (categories[event.category] ?? categories.other).icon;
   return (
     <div
-      className="flex items-center gap-2 py-1 px-2 rounded event-item"
-      style={{
-        backgroundColor: priorityColors[event.priority],
-        borderLeft: `6px solid ${priorityColors[event.priority]}`,
-        boxShadow: "0 1px 2px rgba(0, 0, 0, 0.1)",
-        transition: "all 0.2s ease-in-out",
-        cursor: "pointer",
-      }}
+      className="flex cursor-pointer items-center gap-2 border-l-4 pl-2.5"
+      style={{ borderColor: PRIORITY_COLORS[event.priority] }}
     >
       <Icon size={14} className="flex-shrink-0" />
-      <span className="truncate">{event.title}</span>
+      <span>{event.title}</span>
     </div>
   );
 };
 
 export default function MyCalendar() {
-  const { isDarkMode } = useTheme();
+  const { calendar } = useSettings().settings;
+  const { dayStart, dayEnd, workDays, secondZone } = calendar;
   // Sur mobile, on ouvre en vue Agenda (fitte la largeur, liste lisible) ;
-  // sur desktop/tablette, vue Semaine.
+  // sur ordinateur et tablette, la vue choisie dans les réglages.
   const [view, setView] = useState<View>(() =>
     typeof window !== "undefined" && window.innerWidth < 768
       ? Views.AGENDA
-      : Views.WEEK
+      : calendar.view
   );
   const [date, setDate] = useState(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -205,22 +180,7 @@ export default function MyCalendar() {
       }
 
       try {
-        const eventsRef = collection(db, "events");
-        const q = query(eventsRef, where("userId", "==", auth.currentUser.uid));
-        const querySnapshot = await getDocs(q);
-
-        setEvents(
-          querySnapshot.docs.map((d) => {
-            const data = d.data();
-            return {
-              ...data,
-              // En dernier : d'anciens événements contiennent un champ `id` vide.
-              id: d.id,
-              start: data.start.toDate(),
-              end: data.end.toDate(),
-            } as CalendarEvent;
-          })
-        );
+        setEvents(await listEvents());
       } catch (error) {
         console.error("Erreur lors du chargement des événements:", error);
       }
@@ -309,22 +269,26 @@ export default function MyCalendar() {
     }
   };
 
-  // Fonction pour styliser les événements selon leur priorité
   const eventPropGetter = (event: CalendarEvent) => ({
-    className: "event-item",
-    style: {
-      backgroundColor: priorityColors[event.priority],
-      borderLeft: `6px solid ${priorityColors[event.priority]}`,
-      borderRadius: "4px",
-      color: "white",
-      padding: "2px 4px",
-      fontSize: "0.875rem",
-      boxShadow: "0 1px 2px rgba(0, 0, 0, 0.1)",
-      transition: "all 0.2s ease-in-out",
-      cursor: "pointer",
-      zIndex: 1,
-    },
+    style: { "--p": PRIORITY_COLORS[event.priority] } as React.CSSProperties,
   });
+
+  const isWorkDay = (day: Date) => workDays.includes(day.getDay());
+  const dayPropGetter = (day: Date) =>
+    isWorkDay(day) ? {} : { className: "rbc-off-hours" };
+  const slotPropGetter = (slot: Date) =>
+    isWorkDay(slot) && slot.getHours() >= dayStart && slot.getHours() < dayEnd
+      ? {}
+      : { className: "rbc-off-hours" };
+
+  const allFormats = useMemo(
+    () => ({
+      ...formats,
+      timeGutterFormat: (date: Date) => gutterLabel(date, secondZone),
+    }),
+    [secondZone]
+  );
+  const scrollToTime = useMemo(() => new Date(1970, 0, 1, dayStart), [dayStart]);
 
   const handleViewChange = (newView: View) => {
     setView(newView);
@@ -339,8 +303,8 @@ export default function MyCalendar() {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-600 dark:text-gray-400">Chargement du calendrier...</p>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-accent-text mx-auto mb-4"></div>
+          <p className="text-muted">Chargement du calendrier...</p>
         </div>
       </div>
     );
@@ -351,10 +315,10 @@ export default function MyCalendar() {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-600 dark:text-gray-400 mb-4">Vous devez être connecté pour accéder au calendrier</p>
+          <p className="text-muted mb-4">Vous devez être connecté pour accéder au calendrier</p>
           <button
             onClick={() => window.location.href = '/login'}
-            className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
+            className="min-h-[44px] rounded-[10px] bg-accent px-4 font-semibold text-white hover:bg-accent-strong"
           >
             Se connecter
           </button>
@@ -366,14 +330,19 @@ export default function MyCalendar() {
   return (
     <div className="h-full">
       <Calendar
-        localizer={localizer}
+        localizer={localizers[calendar.weekStart]}
         events={events}
         startAccessor="start"
         endAccessor="end"
         style={{ height: "100%" }}
         messages={messages}
         culture="fr"
-        formats={formats}
+        formats={allFormats}
+        step={calendar.step}
+        timeslots={60 / calendar.step}
+        scrollToTime={scrollToTime}
+        dayPropGetter={dayPropGetter}
+        slotPropGetter={slotPropGetter}
         view={view}
         onView={handleViewChange}
         date={date}
@@ -388,7 +357,6 @@ export default function MyCalendar() {
             event: AgendaEventComponent,
           },
         }}
-        className={`${isDarkMode ? "dark" : ""}`}
       />
       {isModalOpen && (
         <EventModal

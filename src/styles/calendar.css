@@ -1,667 +1,227 @@
-/* 📌 Taille des titres des jours */
-.rbc-header {
-  font-size: 0.875rem;
-  padding: 10px;
-  font-weight: bold;
-  text-align: center;
-  min-width: 100px;
-}
+/* Agenda (react-big-calendar) aux couleurs du thème, cf. lib/theme.ts. */
 
-/* 📌 Style spécial pour l'en-tête de la date du jour en vue mois uniquement */
-.rbc-month-view .rbc-header.rbc-today {
-  background-color: rgba(59, 130, 246, 0.1) !important;
-  color: #1e40af !important;
-  font-weight: bold;
-  border-bottom: 2px solid #3b82f6 !important;
-}
-
-/* 📌 En-tête de la date du jour en mode sombre pour vue mois uniquement - VERSION DOUCE */
-.dark .rbc-month-view .rbc-header.rbc-today {
-  background-color: rgba(96, 165, 250, 0.1) !important;
-  color: #94a3b8 !important;
-  font-weight: bold;
-  border-bottom: 1px solid rgba(96, 165, 250, 0.4) !important;
-}
-
-/* 📌 Supprimer TOUS les styles de la date du jour pour les en-têtes des vues jour/semaine */
-.rbc-time-view .rbc-header {
-  background-color: inherit !important;
-  background: inherit !important;
-  color: inherit !important;
-  border: none !important;
-  border-bottom: none !important;
-  border-top: none !important;
-  border-left: none !important;
-  border-right: none !important;
-  box-shadow: none !important;
-  font-weight: normal !important;
-  animation: none !important;
-}
-
-.dark .rbc-time-view .rbc-header {
-  background-color: inherit !important;
-  background: inherit !important;
-  color: inherit !important;
-  border: none !important;
-  border-bottom: none !important;
-  border-top: none !important;
-  border-left: none !important;
-  border-right: none !important;
-  box-shadow: none !important;
-  font-weight: normal !important;
-  animation: none !important;
-}
-
-/* 📌 Colonne de la journée actuelle en vue semaine/jour - SEULEMENT le contenu, pas l'en-tête */
-.rbc-time-view .rbc-time-content .rbc-today,
-.rbc-time-view .rbc-day-bg.rbc-today {
-  background-color: #f0f9ff !important;
-  border-left: 1px solid rgba(59, 130, 246, 0.4) !important;
-  border-right: 1px solid rgba(59, 130, 246, 0.4) !important;
-}
-
-/* 📌 Mode sombre pour la colonne du jour - SEULEMENT le contenu - VERSION DOUCE */
-.dark .rbc-time-view .rbc-time-content .rbc-today,
-.dark .rbc-time-view .rbc-day-bg.rbc-today {
-  background-color: rgba(30, 58, 138, 0.2) !important;
-  border-left: 1px solid rgba(96, 165, 250, 0.2) !important;
-  border-right: 1px solid rgba(96, 165, 250, 0.2) !important;
-}
-
-/* 📌 Indicateur de l'heure actuelle */
-.rbc-current-time-indicator {
-  background-color: #ef4444 !important;
-  height: 2px !important;
-  z-index: 3 !important;
-  position: absolute !important;
-  left: 0 !important;
-  right: 0 !important;
-}
-
-.rbc-current-time-indicator::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: -5px;
-  width: 12px;
-  height: 12px;
-  background-color: #ef4444;
-  border-radius: 50%;
-  border: 2px solid white;
-}
-
-/* 📌 Augmenter la hauteur des cellules */
-.rbc-time-content {
-  height: calc(100vh - 200px);
-  min-height: 400px;
-  overflow-x: auto;
-}
-
-/* 📌 Amélioration de la couleur des événements */
-.rbc-event {
-  background-color: #007bff !important;
-  border-radius: 4px !important;
-  padding: 4px 6px !important;
-  color: white !important;
-  font-size: 0.75rem;
-  line-height: 1.1;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-  min-height: 18px !important;
-  display: flex !important;
-  align-items: center !important;
-}
-
-/* 📌 Styles pour le conteneur du calendrier */
 .rbc-calendar {
   width: 100%;
   height: 100%;
-  overflow-x: auto;
-}
-
-/* 📌 Styles pour la vue semaine */
-.rbc-time-view {
-  min-width: 800px;
-  height: 100%;
-}
-
-/* 📌 Styles pour les colonnes de temps */
-.rbc-time-column {
-  min-width: 80px;
-}
-
-/* 📌 Styles pour les cellules de temps */
-.rbc-time-slot {
-  font-size: 0.75rem;
-}
-
-/* 📌 Adapter le calendrier aux petits écrans */
-@media (max-width: 768px) {
-  .rbc-time-content {
-    height: calc(100vh - 150px);
-    min-height: 300px;
-  }
-
-  .rbc-header {
-    font-size: 0.75rem;
-    padding: 5px;
-  }
-
-  .rbc-time-slot {
-    font-size: 0.7rem;
-  }
-
-  .rbc-event {
-    font-size: 0.7rem;
-    padding: 2px 4px !important;
-  }
-
-  .rbc-time-column {
-    min-width: 60px;
-  }
-
-  .rbc-time-view {
-    min-width: 600px;
-  }
-}
-
-/* 📌 Styles pour le thème sombre - VERSION DOUCE */
-.dark .rbc-calendar {
-  background-color: #1f2937;
-  color: #e5e7eb;
-}
-
-.dark .rbc-header {
-  background-color: #374151;
-  color: #d1d5db;
-  border-bottom: 1px solid rgba(75, 85, 99, 0.3) !important;
-}
-
-.dark .rbc-time-view {
-  background-color: #1f2937;
-}
-
-.dark .rbc-time-content {
-  background-color: #1f2937;
-}
-
-.dark .rbc-time-slot {
-  color: #9ca3af;
-  border-bottom: 1px solid rgba(75, 85, 99, 0.2) !important;
-}
-
-.dark .rbc-time-gutter {
-  background-color: #374151;
-  color: #d1d5db;
-  border-right: 1px solid rgba(75, 85, 99, 0.3) !important;
-}
-
-/* 📌 Lignes de la grille plus fines et discrètes en mode sombre */
-.dark .rbc-time-view .rbc-time-content > * {
-  border-right: 1px solid rgba(75, 85, 99, 0.2) !important;
-}
-
-.dark .rbc-day-slot {
-  border-top: 1px solid rgba(75, 85, 99, 0.15) !important;
-}
-
-/* 📌 Styles de la date du jour en mode sombre SEULEMENT pour les cellules - VERSION DOUCE */
-.dark .rbc-month-view .rbc-today,
-.dark .rbc-time-view .rbc-day-bg.rbc-today {
-  background-color: rgba(30, 64, 175, 0.3) !important;
-  color: #cbd5e1 !important;
-  font-weight: bold;
-  border: 1px solid rgba(96, 165, 250, 0.3) !important;
-  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.1) inset,
-    0 0 8px rgba(96, 165, 250, 0.15);
-  animation: todayPulseDarkSoft 3s ease-in-out infinite;
-}
-
-@keyframes todayPulseDark {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.2) inset,
-      0 0 6px rgba(96, 165, 250, 0.2);
-  }
-  50% {
-    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.3) inset,
-      0 0 10px rgba(96, 165, 250, 0.3);
-  }
-}
-
-@keyframes todayPulseDarkSoft {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.1) inset,
-      0 0 8px rgba(96, 165, 250, 0.15);
-  }
-  50% {
-    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.15) inset,
-      0 0 12px rgba(96, 165, 250, 0.2);
-  }
-}
-
-.dark .rbc-off-range {
-  background-color: #111827;
-  color: #6b7280;
-}
-
-.dark .rbc-off-range-bg {
-  background-color: #111827;
-}
-
-/* 📌 Styles pour le thème clair */
-.rbc-calendar {
-  background-color: white;
-  color: #1f2937;
-}
-
-.rbc-header {
-  background-color: #f3f4f6;
-  color: #1f2937;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.rbc-time-view {
-  background-color: white;
-}
-
-.rbc-time-content {
-  background-color: white;
-}
-
-.rbc-time-slot {
-  color: #1f2937;
-}
-
-.rbc-time-gutter {
-  background-color: #f3f4f6;
-  color: #1f2937;
-  border-right: 1px solid #e5e7eb;
-}
-
-/* 📌 Styles de la date du jour SEULEMENT pour les cellules, pas les en-têtes */
-.rbc-month-view .rbc-today,
-.rbc-time-view .rbc-day-bg.rbc-today {
-  background-color: #dbeafe !important;
-  color: #1e40af !important;
-  font-weight: bold;
-  border: 1px solid #93c5fd !important;
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.2) inset,
-    0 0 8px rgba(59, 130, 246, 0.2);
-  animation: todayPulse 3s ease-in-out infinite;
-}
-
-@keyframes todayPulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.2) inset,
-      0 0 8px rgba(59, 130, 246, 0.2);
-  }
-  50% {
-    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.3) inset,
-      0 0 12px rgba(59, 130, 246, 0.3);
-  }
-}
-
-.rbc-off-range {
-  background-color: #f9fafb;
-  color: #9ca3af;
-}
-
-.rbc-off-range-bg {
-  background-color: #f9fafb;
-}
-
-.rbc-toolbar button {
-  background-color: white;
-  color: #1f2937;
-  border-color: #e5e7eb;
-}
-
-.rbc-toolbar button:hover {
-  background-color: #f3f4f6;
-}
-
-.rbc-toolbar button.rbc-active {
-  background-color: #3b82f6;
-  color: white;
-}
-
-.rbc-toolbar-label {
-  color: #1f2937;
-}
-
-.event-item {
-  position: relative;
-  overflow: visible !important;
-  transform-origin: center;
-  transition: all 0.2s ease-in-out;
-}
-
-.event-item:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-  z-index: 1000 !important;
-}
-
-.event-content {
-  overflow: hidden !important;
-  width: 100% !important;
-  height: 100% !important;
-}
-
-/* 📌 Masquer les informations temporelles dans les petits événements */
-.rbc-event-content {
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
-/* 📌 Ajustements pour les événements courts */
-.rbc-event {
-  font-size: 0.7rem !important;
-  max-width: 100% !important;
-}
-
-@media (max-width: 768px) {
-  .rbc-event {
-    font-size: 0.65rem !important;
-    padding: 2px 4px !important;
-    min-height: 16px !important;
-  }
-
-  .event-content .flex-shrink-0 {
-    display: none !important;
-  }
-}
-
-/* Empêcher le débordement du conteneur du calendrier */
-.rbc-calendar {
   overflow: hidden;
-  height: 100% !important;
+  color: var(--t);
 }
 
-/* 📌 Styles pour éviter le débordement du texte des événements */
-.rbc-event-label {
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-  max-width: 100% !important;
-}
-
-.rbc-show-more {
-  font-size: 0.7rem !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-}
-
-/* 📌 Forcer la troncature du contenu des événements */
-.rbc-event .rbc-event-content,
-.rbc-event .rbc-event-label {
-  display: block !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-  width: 100% !important;
-  max-width: 100% !important;
-}
-
-.rbc-agenda-view table.rbc-agenda-table {
-  background-color: white;
-  color: #1f2937;
-}
-
-.rbc-agenda-view table.rbc-agenda-table thead > tr > th {
-  background-color: #f3f4f6;
-  color: #1f2937;
-}
-
-.rbc-agenda-view table.rbc-agenda-table tbody > tr > td {
-  color: #1f2937;
-}
-
-.rbc-agenda-view table.rbc-agenda-table tbody > tr:hover {
-  background-color: #f3f4f6;
-}
-
-/* Styles pour le thème sombre */
-.dark .rbc-toolbar button {
-  background-color: #374151;
-  color: #d1d5db;
-  border-color: #4b5563;
-}
-
-.dark .rbc-toolbar button:hover {
-  background-color: rgba(75, 85, 99, 0.8);
-}
-
-.dark .rbc-toolbar button.rbc-active {
-  background-color: rgba(59, 130, 246, 0.8);
-  color: #e5e7eb;
-}
-
-.dark .rbc-toolbar-label {
-  color: #d1d5db;
-}
-
-.dark .rbc-agenda-view table.rbc-agenda-table {
-  background-color: #1f2937;
-  color: #e5e7eb;
-}
-
-.dark .rbc-agenda-view table.rbc-agenda-table thead > tr > th {
-  background-color: #374151;
-  color: #d1d5db;
-}
-
-.dark .rbc-agenda-view table.rbc-agenda-table tbody > tr > td {
-  color: #e5e7eb;
-}
-
-.dark .rbc-agenda-view table.rbc-agenda-table tbody > tr:hover {
-  background-color: rgba(55, 65, 81, 0.7);
-}
-
-/* ============================================================
-   CORRECTIFS — Vue MOIS (clair + sombre), Agenda, Toolbar, Mobile
-   (placés en fin de fichier pour gagner en spécificité d'ordre)
-   ============================================================ */
-
-/* La grille du mois doit remplir la hauteur disponible et NE PAS s'effondrer */
-.rbc-month-view {
-  flex: 1 1 0;
-  min-height: 0;
-}
-
-/* ---- Vue MOIS — thème CLAIR ---- */
-.rbc-month-view {
-  background-color: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  overflow: hidden;
-}
-.rbc-month-view .rbc-month-row {
-  border-top: 1px solid #e5e7eb;
-}
-.rbc-month-view .rbc-day-bg {
-  background-color: #ffffff;
-  border-left: 1px solid #e5e7eb;
-}
-.rbc-month-view .rbc-date-cell {
-  color: #1f2937;
-  padding: 4px 6px;
-  font-size: 0.8rem;
-}
-.rbc-month-view .rbc-off-range-bg {
-  background-color: #f9fafb;
-}
-.rbc-month-view .rbc-off-range {
-  color: #9ca3af;
-}
-.rbc-month-view .rbc-show-more {
-  color: #2563eb;
-  background: transparent;
-}
-
-/* ---- Vue MOIS — thème SOMBRE (corrige la grille « noire ») ---- */
-.dark .rbc-month-view {
-  background-color: #1f2937;
-  border-color: rgba(75, 85, 99, 0.4);
-}
-.dark .rbc-month-view .rbc-month-row {
-  border-top: 1px solid rgba(75, 85, 99, 0.35);
-}
-.dark .rbc-month-view .rbc-day-bg {
-  background-color: #1f2937;
-  border-left: 1px solid rgba(75, 85, 99, 0.3);
-}
-.dark .rbc-month-view .rbc-date-cell {
-  color: #e5e7eb;
-}
-.dark .rbc-month-view .rbc-off-range-bg {
-  background-color: #111827;
-}
-.dark .rbc-month-view .rbc-off-range {
-  color: #6b7280;
-}
-.dark .rbc-month-view .rbc-show-more {
-  color: #93c5fd;
-  background: transparent;
-}
-
-/* ---- Vue SEMAINE / JOUR — contraste des bordures (sombre) ---- */
-.rbc-time-view {
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-}
-.dark .rbc-time-view {
-  border-color: rgba(75, 85, 99, 0.4);
-}
-.dark .rbc-time-header,
-.dark .rbc-time-header-content,
-.dark .rbc-time-header.rbc-overflowing {
-  border-color: rgba(75, 85, 99, 0.4) !important;
-}
-.dark .rbc-day-slot .rbc-time-slot {
-  border-top: 1px solid rgba(75, 85, 99, 0.15);
-}
-
-/* ---- Vue AGENDA — conteneur + lignes (clair + sombre) ---- */
-.rbc-agenda-view {
-  background-color: #ffffff;
-  color: #1f2937;
-  overflow: auto;
-}
-.rbc-agenda-view table.rbc-agenda-table tbody > tr > td {
-  border-top: 1px solid #e5e7eb;
-  padding: 6px 10px;
-}
-.dark .rbc-agenda-view {
-  background-color: #1f2937;
-  color: #e5e7eb;
-}
-.dark .rbc-agenda-view table.rbc-agenda-table {
-  border: 1px solid rgba(75, 85, 99, 0.4);
-}
-.dark .rbc-agenda-view table.rbc-agenda-table tbody > tr > td {
-  border-top: 1px solid rgba(75, 85, 99, 0.3);
-}
-.dark .rbc-agenda-view table.rbc-agenda-table thead > tr > th {
-  border-bottom: 1px solid rgba(75, 85, 99, 0.4);
-}
-/* Message « aucun événement » lisible dans les deux thèmes */
-.rbc-agenda-empty {
-  padding: 1rem;
-  color: #6b7280;
-}
-.dark .rbc-agenda-empty {
-  color: #9ca3af;
-}
-
-/* ---- Barre d'outils : passe à la ligne au lieu de déborder ---- */
+/* ---- Barre d'outils ---- */
 .rbc-toolbar {
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 12px;
 }
 .rbc-toolbar .rbc-btn-group {
   white-space: nowrap;
 }
-
-/* ---- Hauteur de la zone horaire (sous AppTopBar), iOS dvh ---- */
-.rbc-time-content {
-  height: calc(100dvh - 220px);
-  min-height: 320px;
+.rbc-toolbar .rbc-toolbar-label {
+  font-family: var(--font-title), var(--font-inter), sans-serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.rbc-toolbar .rbc-toolbar-label::first-letter {
+  text-transform: uppercase;
+}
+.rbc-toolbar button {
+  min-height: 40px;
+  padding: 0 14px;
+  color: var(--t);
+  background: var(--s);
+  border-color: var(--l);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.rbc-toolbar button:hover,
+.rbc-toolbar button:focus {
+  color: var(--t);
+  background: var(--s2);
+  border-color: var(--l);
+}
+.rbc-toolbar button.rbc-active,
+.rbc-toolbar button.rbc-active:hover,
+.rbc-toolbar button.rbc-active:focus {
+  color: #fff;
+  background: var(--a);
+  border-color: var(--a);
+  box-shadow: none;
 }
 
-/* ---- Mobile (priorité iPhone) ---- */
+/* ---- Cadre et grille ---- */
+.rbc-month-view,
+.rbc-time-view,
+.rbc-agenda-view {
+  background: var(--s);
+  border: 1px solid var(--l);
+  border-radius: 14px;
+}
+.rbc-month-view,
+.rbc-time-view {
+  /* La grille remplit la hauteur disponible sans s'effondrer. */
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.rbc-header {
+  /* Pas de largeur minimale : les en-têtes restent alignés sur les colonnes. */
+  min-width: 0;
+  padding: 10px 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+/* Sans cela, la ligne des jours est écrasée et le texte rogné. */
+.rbc-time-header-cell {
+  flex: none;
+}
+.rbc-calendar :is(
+    .rbc-header,
+    .rbc-header + .rbc-header,
+    .rbc-month-row + .rbc-month-row,
+    .rbc-day-bg + .rbc-day-bg,
+    .rbc-time-header-content,
+    .rbc-time-header.rbc-overflowing,
+    .rbc-time-content,
+    .rbc-time-content > * + * > *,
+    .rbc-timeslot-group
+  ) {
+  border-color: var(--l);
+}
+.rbc-day-slot .rbc-time-slot {
+  border-top-color: color-mix(in srgb, var(--l) 55%, transparent);
+}
+.rbc-time-content {
+  overflow-x: hidden;
+}
+.rbc-time-gutter .rbc-label {
+  font-size: 0.75rem;
+  color: var(--m);
+}
+.rbc-timeslot-group {
+  min-height: 48px;
+}
+
+/* Jour en cours, jours hors du mois, heures non travaillées */
+.rbc-today {
+  background: var(--as);
+}
+.rbc-header.rbc-today,
+.rbc-date-cell.rbc-now {
+  color: var(--at);
+}
+.rbc-off-range-bg,
+.rbc-off-hours {
+  background: var(--s2);
+}
+.rbc-off-range {
+  color: var(--m);
+}
+.rbc-date-cell {
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+}
+.rbc-current-time-indicator {
+  height: 2px;
+  background: var(--at);
+}
+.rbc-slot-selection {
+  background: var(--a);
+}
+
+/* ---- Rendez-vous : la couleur de priorité (--p) teinte le fond ---- */
+.rbc-calendar :is(.rbc-event, .rbc-day-slot .rbc-background-event) {
+  padding: 2px 6px;
+  color: var(--t);
+  background: color-mix(in srgb, var(--p, var(--a)) 20%, var(--s));
+  border: 0;
+  border-left: 4px solid var(--p, var(--a));
+  border-radius: 6px;
+  font-size: 0.8125rem;
+}
+.rbc-calendar .rbc-event.rbc-selected {
+  background: color-mix(in srgb, var(--p, var(--a)) 32%, var(--s));
+}
+.rbc-event-label {
+  font-size: 0.6875rem;
+  color: var(--m);
+}
+.rbc-show-more {
+  color: var(--at);
+  background: transparent;
+  font-size: 0.75rem;
+}
+.rbc-overlay {
+  color: var(--t);
+  background: var(--s);
+  border-color: var(--l);
+  border-radius: 12px;
+}
+.rbc-overlay-header {
+  border-color: var(--l);
+}
+
+/* ---- Liste ---- */
+.rbc-agenda-view {
+  min-width: 0;
+  overflow: auto;
+}
+.rbc-agenda-view table.rbc-agenda-table {
+  border: 0;
+  font-size: 0.875rem;
+}
+.rbc-agenda-view table.rbc-agenda-table thead > tr > th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--l);
+  color: var(--m);
+  font-weight: 600;
+}
+.rbc-agenda-view table.rbc-agenda-table tbody > tr > td {
+  padding: 10px 12px;
+}
+.rbc-agenda-view table.rbc-agenda-table tbody > tr + tr {
+  border-top: 1px solid var(--l);
+}
+.rbc-agenda-view table.rbc-agenda-table tbody > tr > td + td {
+  border-left: 1px solid var(--l);
+}
+.rbc-agenda-empty {
+  padding: 1.25rem;
+  color: var(--m);
+}
+
 @media (max-width: 768px) {
   .rbc-toolbar {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
   }
   .rbc-toolbar .rbc-toolbar-label {
     order: -1;
     text-align: center;
-    font-weight: 600;
   }
   .rbc-toolbar .rbc-btn-group {
     display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
   }
-  .rbc-month-view .rbc-date-cell {
-    font-size: 0.7rem;
-    padding: 2px 3px;
+  .rbc-toolbar .rbc-btn-group button {
+    flex: 1;
+    padding: 0 4px;
   }
-  .rbc-time-content {
-    height: calc(100dvh - 240px);
-    min-height: 280px;
+  .rbc-agenda-view table.rbc-agenda-table :is(thead > tr > th, tbody > tr > td, .rbc-agenda-time-cell) {
+    padding: 10px 8px;
   }
-  /* L'agenda (vue par défaut sur mobile) tient sur la largeur sans scroll horizontal */
-  .rbc-agenda-view {
-    min-width: 0 !important;
+  .rbc-agenda-event-cell {
+    white-space: normal;
   }
-}
-
-/* ============================================================
-   CORRECTIF ALIGNEMENT — en-têtes vs grille (Mois) et colonnes (Semaine)
-   On NE force plus de largeurs minimales : on laisse react-big-calendar
-   répartir nativement les 7 colonnes sur 100% de la largeur, ce qui aligne
-   parfaitement les en-têtes (dim/lun/…) avec les cellules et garantit que
-   TOUS les jours de la semaine sont visibles.
-   ============================================================ */
-.rbc-header {
-  min-width: 0 !important;
-}
-.rbc-time-view {
-  min-width: 0 !important;
-}
-.rbc-time-column {
-  min-width: 0 !important;
-}
-/* La zone horaire ne défile QUE verticalement (le défilement horizontal
-   décorrélait l'en-tête du contenu → colonnes coupées). */
-.rbc-time-content {
-  overflow-x: hidden !important;
-}
-/* Le calendrier remplit la largeur de son conteneur (pas de débordement
-   horizontal qui couperait des colonnes). */
-.rbc-calendar {
-  width: 100% !important;
-  overflow: hidden !important;
-}
-
-@media (max-width: 768px) {
-  /* Confort minimal des colonnes/heures sur mobile (tout reste visible) */
-  .rbc-time-view {
-    min-width: 0 !important;
+  .rbc-header {
+    padding: 6px 2px;
+    font-size: 0.6875rem;
   }
-  .rbc-time-gutter,
-  .rbc-time-gutter .rbc-timeslot-group {
-    font-size: 0.65rem;
+  .rbc-date-cell {
+    padding: 2px 4px;
+    font-size: 0.75rem;
+  }
+  .rbc-calendar .rbc-event {
+    padding: 1px 3px;
+    font-size: 0.6875rem;
   }
 }
