@@ -1,5 +1,6 @@
 /** Réglages de l'application : valeurs permises, valeurs par défaut, contrôle. */
 import { readRules } from "./mail/rules";
+import { SPEECH_LANGUAGES, type SpeechLang } from "./mail/speech";
 import { isValidEmail } from "./mail/text";
 
 export const ACCENTS = {
@@ -104,6 +105,8 @@ const RULES = {
     summaryInList: flag,
     summaryLength: oneOf(["short", "standard", "detailed"] as const),
     summaryExcluded: texts(500),
+    voiceRate: oneOf([0.8, 1, 1.2, 1.5] as const),
+    dictationLang: oneOf(SPEECH_LANGUAGES.map((l): SpeechLang => l.value)),
   },
   calendar: {
     step: oneOf([15, 30, 60] as const),
@@ -169,6 +172,8 @@ export const DEFAULT_SETTINGS: Settings = {
     summaryInList: true,
     summaryLength: "short",
     summaryExcluded: [],
+    voiceRate: 1,
+    dictationLang: "fr-FR",
   },
   calendar: {
     step: 30,

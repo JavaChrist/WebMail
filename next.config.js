@@ -28,7 +28,8 @@ const nextConfig = {
                     { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
                     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
                     { key: "Strict-Transport-Security", value: "max-age=31536000" },
-                    { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+                    // Micro : pour la dictée des messages.
+                    { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
                 ],
             },
         ];

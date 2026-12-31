@@ -90,11 +90,17 @@ function ImageTools({ rich, image }: { rich: RichText; image: HTMLImageElement }
 export default function RichToolbar({
   rich,
   formatting = true,
+  start,
+  below,
   children,
 }: {
   rich: RichText;
   /** Faux pour un message en texte brut : seuls les `children` restent. */
   formatting?: boolean;
+  /** Premier outil, visible sans faire défiler la barre sur téléphone. */
+  start?: React.ReactNode;
+  /** Bandeau collé sous la barre. */
+  below?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -122,8 +128,10 @@ export default function RichToolbar({
         aria-label="Mise en forme"
         className="flex items-center gap-0.5 overflow-x-auto border-b px-2 py-1 sm:flex-wrap sm:px-4"
       >
+        {start}
         {formatting && (
           <>
+            {start && divider}
             {tool("Gras", <Bold size={17} />, () => exec("bold"))}
             {tool("Italique", <Italic size={17} />, () => exec("italic"))}
             {tool("Souligné", <Underline size={17} />, () => exec("underline"))}
@@ -209,6 +217,7 @@ export default function RichToolbar({
         )}
         {children}
       </div>
+      {below}
       {image?.isConnected && formatting && (
         <ImageTools key={image.src.slice(-60)} rich={rich} image={image} />
       )}

@@ -32,12 +32,15 @@ import { fr } from "date-fns/locale";
 import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useMessageTranslation } from "@/hooks/mail/useMessageTranslation";
+import { useReadAloud } from "@/hooks/mail/useReadAloud";
 import type { MailAttachment } from "@/types/mail";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
 import MailBody from "./MailBody";
 import MailSummaryBox from "./MailSummaryBox";
+import ReadAloudButton from "./ReadAloudButton";
+import { canSpeak } from "@/lib/mail/speech";
 import { apiFetch } from "@/lib/mail/apiClient";
 import { addressLabel, type ReplyMode } from "@/lib/mail/compose";
 import { saveBlob } from "@/lib/download";
@@ -78,12 +81,19 @@ export default function MailMessageView() {
     blockSender,
   } = useMail();
 
-  const { enabled: aiEnabled, targetLang } = useSettings().settings.ai;
+  const { enabled: aiEnabled, targetLang, voiceRate } = useSettings().settings.ai;
   const [loadingAtt, setLoadingAtt] = useState<Set<string>>(new Set());
   const translation = useMessageTranslation({
     messageId: selectedMessage?.id,
     subject: selectedMessage?.subject ?? "",
     lang: targetLang,
+    notify: showToast,
+  });
+  const reading = useReadAloud({
+    messageId: selectedMessage?.id,
+    subject: translation.translatedSubject || selectedMessage?.subject || "",
+    frame: translation.frame,
+    rate: voiceRate,
     notify: showToast,
   });
   const [moreOpen, setMoreOpen] = useState(false);
@@ -253,7 +263,11 @@ export default function MailMessageView() {
         )}
         {aiEnabled &&
           actionBtn(
-            translation.active ? translation.showOriginal : translation.translate,
+            () => {
+              reading.stop();
+              if (translation.active) translation.showOriginal();
+              else translation.translate();
+            },
             translation.active ? "Voir l'original" : `Traduire en ${targetLang}`,
             translation.loading ? (
               <Loader2 size={19} className="animate-spin" />
@@ -310,9 +324,12 @@ export default function MailMessageView() {
           </div>
         </div>
 
-        {aiEnabled && !message.isDraft && (
-          <div className="flex flex-col px-4 pt-4 sm:px-8">
-            <MailSummaryBox message={message} />
+        {!message.isDraft && (aiEnabled || canSpeak()) && (
+          <div className="flex flex-wrap gap-2 px-4 pt-4 sm:px-8">
+            {aiEnabled && <MailSummaryBox message={message} />}
+            {canSpeak() && (
+              <ReadAloudButton reading={reading} disabled={translation.loading} />
+            )}
           </div>
         )}
 
@@ -334,7 +351,10 @@ export default function MailMessageView() {
               </span>
               <button
                 type="button"
-                onClick={translation.showOriginal}
+                onClick={() => {
+                  reading.stop();
+                  translation.showOriginal();
+                }}
                 className="min-h-[36px] rounded-lg px-2.5 font-semibold text-accent-text hover:bg-subtle"
               >
                 {translation.active ? "Voir l'original" : "Annuler"}
@@ -348,7 +368,10 @@ export default function MailMessageView() {
             key={message.id}
             message={message}
             frameRef={translation.frame}
-            onFrameLoad={translation.onFrameLoad}
+            onFrameLoad={() => {
+              reading.stop();
+              translation.onFrameLoad();
+            }}
           />
         </div>
 
