@@ -20,7 +20,6 @@ import {
   Eye,
   Loader2,
   Languages,
-  X,
   MoreHorizontal,
   Printer,
   FileDown,
@@ -32,16 +31,17 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
+import { useMessageTranslation } from "@/hooks/mail/useMessageTranslation";
 import type { MailAttachment } from "@/types/mail";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
 import MailBody from "./MailBody";
-import { apiFetch, apiJson } from "@/lib/mail/apiClient";
+import { apiFetch } from "@/lib/mail/apiClient";
 import { addressLabel, type ReplyMode } from "@/lib/mail/compose";
 import { saveBlob } from "@/lib/download";
 import { downloadEml, printMessage } from "@/lib/mail/messageExport";
-import { htmlToPlainText, isPreviewable } from "@/lib/mail/text";
+import { isPreviewable } from "@/lib/mail/text";
 
 function formatBytes(bytes?: number): string {
   if (typeof bytes !== "number") return "";
@@ -79,12 +79,12 @@ export default function MailMessageView() {
 
   const { enabled: aiEnabled, targetLang } = useSettings().settings.ai;
   const [loadingAtt, setLoadingAtt] = useState<Set<string>>(new Set());
-  const [translating, setTranslating] = useState(false);
-  const [translated, setTranslated] = useState<{
-    id: string;
-    text: string;
-    lang: string;
-  } | null>(null);
+  const translation = useMessageTranslation({
+    messageId: selectedMessage?.id,
+    subject: selectedMessage?.subject ?? "",
+    lang: targetLang,
+    notify: showToast,
+  });
   const [moreOpen, setMoreOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
@@ -104,8 +104,6 @@ export default function MailMessageView() {
   const message = selectedMessage;
   const inSpam =
     !!selectedMessage && folderMap[selectedMessage.primaryFolderId]?.folderType === "spam";
-  // Une traduction arrivée après un changement de message ne s'affiche pas.
-  const translation = translated?.id === message.id ? translated : null;
 
   // Les images intégrées au corps ne sont pas des pièces jointes ; on garde leur
   // rang d'origine, qui identifie le fichier côté serveur.
@@ -158,33 +156,6 @@ export default function MailMessageView() {
         next.delete(key);
         return next;
       });
-    }
-  };
-
-  const handleTranslate = async () => {
-    const text =
-      message.contentText && message.contentText.trim()
-        ? message.contentText
-        : htmlToPlainText(message.contentHtml || "");
-    if (!text.trim()) {
-      showToast("Aucun texte à traduire", "error");
-      return;
-    }
-    setTranslating(true);
-    try {
-      const { result } = await apiJson<{ result: string }>("/api/mail/ai", {
-        text,
-        action: "translate",
-        targetLang,
-      });
-      setTranslated({ id: message.id, text: result, lang: targetLang });
-    } catch (error) {
-      showToast(
-        error instanceof Error ? error.message : "Erreur de traduction",
-        "error"
-      );
-    } finally {
-      setTranslating(false);
     }
   };
 
@@ -281,13 +252,18 @@ export default function MailMessageView() {
         )}
         {aiEnabled &&
           actionBtn(
-            handleTranslate,
-            `Traduire en ${targetLang}`,
-            translating ? (
+            translation.active ? translation.showOriginal : translation.translate,
+            translation.active ? "Voir l'original" : `Traduire en ${targetLang}`,
+            translation.loading ? (
               <Loader2 size={19} className="animate-spin" />
             ) : (
-              <Languages size={19} />
-            )
+              <Languages
+                size={19}
+                className={translation.active ? "text-accent-text" : ""}
+              />
+            ),
+            "",
+            translation.loading && !translation.active
           )}
         <button
           ref={moreAnchorRef}
@@ -304,7 +280,7 @@ export default function MailMessageView() {
       <div key={message.id} className="flex-1 overflow-y-auto">
         <div className="flex max-w-[860px] flex-col gap-5 px-4 pt-6 sm:px-8">
           <h1 className="break-words font-title text-[1.6rem] font-semibold leading-tight">
-            {message.subject || "(sans objet)"}
+            {translation.translatedSubject || message.subject || "(sans objet)"}
           </h1>
           <div className="flex items-start gap-3">
             <span
@@ -333,30 +309,40 @@ export default function MailMessageView() {
           </div>
         </div>
 
-        {translation !== null && (
-          <div
-            className="mx-4 mt-5 max-w-[796px] rounded-xl p-4 sm:mx-8 border-line bg-accent-soft"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text">
-                <Languages size={14} />
-                Traduction ({translation.lang})
-              </div>
+        {(translation.active || translation.loading) && (
+          <div className="px-4 pt-5 sm:px-8">
+            <div
+              role="status"
+              className="flex max-w-[796px] flex-wrap items-center gap-x-2 rounded-[10px] bg-accent-soft py-1.5 pl-3.5 pr-1.5 text-[13px]"
+            >
+              {translation.loading ? (
+                <Loader2 size={17} className="flex-none animate-spin text-accent-text" />
+              ) : (
+                <Languages size={17} className="flex-none text-accent-text" />
+              )}
+              <span className="min-w-0 flex-1">
+                {translation.loading
+                  ? `Traduction en ${targetLang}…`
+                  : `Traduit en ${targetLang} par l'assistant IA`}
+              </span>
               <button
                 type="button"
-                onClick={() => setTranslated(null)}
-                title="Masquer la traduction (voir l'original)"
-                className="p-1 rounded hover:bg-subtle"
+                onClick={translation.showOriginal}
+                className="min-h-[36px] rounded-lg px-2.5 font-semibold text-accent-text hover:bg-subtle"
               >
-                <X size={14} />
+                {translation.active ? "Voir l'original" : "Annuler"}
               </button>
             </div>
-            <div className="text-sm whitespace-pre-wrap">{translation.text}</div>
           </div>
         )}
 
         <div className="max-w-[860px] px-4 py-5 sm:px-8">
-          <MailBody key={message.id} message={message} />
+          <MailBody
+            key={message.id}
+            message={message}
+            frameRef={translation.frame}
+            onFrameLoad={translation.onFrameLoad}
+          />
         </div>
 
         {files.length > 0 && (

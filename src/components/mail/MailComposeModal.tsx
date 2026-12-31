@@ -22,6 +22,7 @@ import { useOutbox } from "@/hooks/mail/useOutbox";
 import { useRichText } from "@/hooks/mail/useRichText";
 import { saveSnippet, useSnippets } from "@/hooks/mail/useSnippets";
 import type { ComposeDraft } from "@/types/mail";
+import { rewriteHtml, type AiAction, type Rewrite } from "@/lib/mail/aiClient";
 import { apiJson } from "@/lib/mail/apiClient";
 import { addMissingContacts } from "@/lib/contacts";
 import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
@@ -40,8 +41,8 @@ import {
   isValidEmail,
   mentionsAttachment,
   parseAddressList,
-  plainTextToHtml,
 } from "@/lib/mail/text";
+import AiCorrections, { correctionKeys } from "./AiCorrections";
 import RichToolbar from "./RichToolbar";
 import SelectMenu from "@/components/SelectMenu";
 import { askConfirm, askText, showNotice } from "@/lib/dialogs";
@@ -98,7 +99,9 @@ export default function MailComposeModal() {
   const [showBcc, setShowBcc] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiResult, setAiResult] = useState<string | null>(null);
+  const [aiResult, setAiResult] = useState<Rewrite | null>(null);
+  /** Corrections refusées dans la proposition affichée. */
+  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -459,22 +462,21 @@ export default function MailComposeModal() {
     }
   };
 
-  const runAiAction = async (action: "translate" | "correct" | "rephrase") => {
+  const runAiAction = async (action: AiAction) => {
     const el = editorRef.current;
     if (!el) return;
-    const text = htmlToPlainText(writtenHtml(el));
-    if (!text) {
+    const source = writtenHtml(el);
+    if (!htmlToPlainText(source)) {
       showToast("Aucun texte à traiter", "error");
       return;
     }
     setAiLoading(true);
     setAiResult(null);
     try {
-      const { result } = await apiJson<{ result: string }>("/api/mail/ai", {
-        text,
-        action,
-        targetLang: ai.targetLang,
-      });
+      const result = await rewriteHtml(source, action, ai.targetLang);
+      // Message fermé entre-temps : la réponse ne concerne pas le suivant.
+      if (editorRef.current !== el) return;
+      setRefused(new Set());
       setAiResult(result);
     } catch (error) {
       showToast(
@@ -488,10 +490,14 @@ export default function MailComposeModal() {
 
   const applyAiResult = () => {
     const el = editorRef.current;
-    if (!el || aiResult == null) return;
-    replaceWritten(el, plainTextToHtml(aiResult));
-    updateDraft({ body: el.innerHTML });
+    if (!el || !aiResult) return;
     setAiResult(null);
+    if (writtenHtml(el) !== aiResult.source) {
+      showToast("Le texte a changé entre-temps : relancez l'assistant", "error");
+      return;
+    }
+    replaceWritten(el, aiResult.finish((i, j) => refused.has(`${i}-${j}`)));
+    updateDraft({ body: el.innerHTML });
   };
 
   const toolbarBtn =
@@ -543,6 +549,12 @@ export default function MailComposeModal() {
       </button>
     </div>
   );
+
+  /** Sans faute trouvée, ou si tout est refusé, il n'y a rien à remplacer. */
+  const canApply =
+    !!aiResult &&
+    (aiResult.action !== "correct" ||
+      correctionKeys(aiResult.corrections).some((key) => !refused.has(key)));
 
   const aiActions = [
     { action: "correct", label: "Corriger l'orthographe" },
@@ -813,24 +825,36 @@ export default function MailComposeModal() {
                     </button>
                   ))}
                 </div>
-                {aiResult !== null && (
+                {aiResult && (
                   <div className="rounded-xl bg-accent-soft p-3.5">
-                    <div className="whitespace-pre-wrap text-sm">{aiResult}</div>
+                    {aiResult.action === "correct" ? (
+                      <AiCorrections
+                        corrections={aiResult.corrections}
+                        refused={refused}
+                        onChange={setRefused}
+                      />
+                    ) : (
+                      <div className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+                        {aiResult.text}
+                      </div>
+                    )}
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={applyAiResult}
-                        className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-semibold text-white hover:bg-accent-strong"
-                      >
-                        <Check size={15} />
-                        Remplacer le texte
-                      </button>
+                      {canApply && (
+                        <button
+                          type="button"
+                          onClick={applyAiResult}
+                          className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-semibold text-white hover:bg-accent-strong"
+                        >
+                          <Check size={15} />
+                          {aiResult.action === "correct" ? "Appliquer" : "Remplacer le texte"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setAiResult(null)}
                         className="min-h-[38px] rounded-lg px-3 text-[13px] font-medium hover:bg-subtle"
                       >
-                        Ignorer
+                        {canApply ? "Ignorer" : "Fermer"}
                       </button>
                     </div>
                   </div>
