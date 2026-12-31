@@ -1,6 +1,7 @@
 import { adminAuth, adminDb } from "@/config/firebase-admin";
 import { loadOwnedAccount } from "./accountAccess";
 import { isAllowed } from "./apiAuth";
+import { withSyncLock } from "./syncLock";
 import { syncAccount } from "./syncService";
 
 /** Plus aucune relève ne commence après ce délai (la fonction a 180 s). */
@@ -50,7 +51,15 @@ export async function syncAllAccounts(): Promise<ScheduledResult> {
         continue;
       }
       try {
-        const account = await loadOwnedAccount(doc.id, doc.data().userId);
+        // Un mot de passe illisible compte comme un échec : il est réessayé de
+        // moins en moins souvent, comme un mot de passe refusé.
+        const account = await loadOwnedAccount(doc.id, doc.data().userId).catch((error) =>
+          withSyncLock(doc.id, true, () => Promise.reject(error))
+        );
+        if (!account) {
+          result.skipped++;
+          continue;
+        }
         for (let pass = 0; pass < MAX_PASSES; pass++) {
           const done = await syncAccount(account, { scheduled: true });
           if (!done) {
@@ -70,5 +79,6 @@ export async function syncAllAccounts(): Promise<ScheduledResult> {
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));
+  console.log("Relève planifiée :", JSON.stringify(result));
   return result;
 }
