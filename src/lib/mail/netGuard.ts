@@ -81,13 +81,25 @@ export function describeMailError(error: unknown, protocol: string): ApiError {
       502
     );
   }
-  if (/cert|altname|self.signed|TLS|SSL|STARTTLS/i.test(text)) {
+  if (/altname/i.test(text)) {
+    return new ApiError(
+      `${protocol} : le certificat du serveur ne correspond pas au nom saisi. Utilisez le nom exact donné par votre hébergeur (chez IONOS : ${protocol.toLowerCase()}.ionos.fr).`,
+      502
+    );
+  }
+  if (/wrong version number|packet length too long/i.test(text)) {
+    return new ApiError(
+      `${protocol} : le port et l'option SSL ne vont pas ensemble. Activez SSL pour le port 465 ou 993, désactivez-le pour 587 ou 143.`,
+      502
+    );
+  }
+  if (/cert|self.signed|TLS|SSL|STARTTLS/i.test(text)) {
     return new ApiError(
       `${protocol} : connexion sécurisée impossible (certificat ou TLS). Vérifiez le nom du serveur, le port et l'option SSL.`,
       502
     );
   }
-  if (/TIMEOUT|ECONN|EHOST|ENET|ESOCKET|NoConnection|closed/i.test(text)) {
+  if (/TIMEOUT|ETIMEDOUT|Greeting never|ECONN|EHOST|ENET|ESOCKET|NoConnection|closed/i.test(text)) {
     return new ApiError(
       `${protocol} : serveur injoignable. Vérifiez le nom du serveur et le port.`,
       502

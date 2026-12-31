@@ -8,6 +8,7 @@ import {
   hasServerKey,
   isLegacyCiphertext,
 } from "./crypto";
+import { directTls } from "./mailPorts";
 import {
   describeMailError,
   insecureMailAllowed,
@@ -79,12 +80,13 @@ export async function withImap<T>(
 ): Promise<T> {
   const { address, servername } = await resolveMailHost(account.imapServer);
   const insecure = insecureMailAllowed();
+  const secure = directTls(account.imapPort, account.imapSecure);
   const client = new ImapFlow({
     host: address,
     port: account.imapPort,
-    secure: account.imapSecure,
+    secure,
     // Sans SSL direct, STARTTLS est obligatoire : jamais de mot de passe en clair.
-    doSTARTTLS: account.imapSecure || insecure ? undefined : true,
+    doSTARTTLS: secure || insecure ? undefined : true,
     servername,
     tls: { rejectUnauthorized: !insecure, minVersion: "TLSv1.2" },
     auth: { user: account.email, pass: account.password },
@@ -120,11 +122,12 @@ export async function withImap<T>(
 export async function createSmtpTransport(account: MailCredentials) {
   const { address, servername } = await resolveMailHost(account.smtpServer);
   const insecure = insecureMailAllowed();
+  const secure = directTls(account.smtpPort, account.smtpSecure);
   return nodemailer.createTransport({
     host: address,
     port: account.smtpPort,
-    secure: account.smtpSecure,
-    requireTLS: !account.smtpSecure && !insecure,
+    secure,
+    requireTLS: !secure && !insecure,
     auth: { user: account.email, pass: account.password },
     tls: { servername, rejectUnauthorized: !insecure, minVersion: "TLSv1.2" },
     connectionTimeout: 15000,

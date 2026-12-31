@@ -1,5 +1,6 @@
 import { ApiError } from "./apiAuth";
 import type { MailCredentials } from "./accountAccess";
+import { directTls } from "./mailPorts";
 import { isValidEmail } from "./text";
 
 function str(value: unknown, max: number): string {
@@ -27,15 +28,17 @@ export function readCredentials(
   if (!imapServer || !smtpServer) {
     throw new ApiError("Serveurs IMAP et SMTP requis");
   }
+  const imapPort = port(body.imapPort, "IMAP");
+  const smtpPort = port(body.smtpPort, "SMTP");
   return {
     email,
     // Le mot de passe n'est jamais rogné : une espace peut en faire partie.
     password: typeof body.password === "string" ? body.password : "",
     imapServer,
-    imapPort: port(body.imapPort, "IMAP"),
-    imapSecure: Boolean(body.imapSecure),
+    imapPort,
+    imapSecure: directTls(imapPort, Boolean(body.imapSecure)),
     smtpServer,
-    smtpPort: port(body.smtpPort, "SMTP"),
-    smtpSecure: Boolean(body.smtpSecure),
+    smtpPort,
+    smtpSecure: directTls(smtpPort, Boolean(body.smtpSecure)),
   };
 }

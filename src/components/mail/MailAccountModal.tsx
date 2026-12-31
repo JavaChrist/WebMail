@@ -20,6 +20,7 @@ import {
   type MailAccountFormValues,
 } from "@/lib/mail/accountService";
 import { ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "@/lib/mail/constants";
+import { directTls } from "@/lib/mail/mailPorts";
 import MailSignatureEditor from "./MailSignatureEditor";
 
 interface MailAccountModalProps {
@@ -45,6 +46,10 @@ const empty: MailAccountFormValues = {
   smtpSecure: false,
   color: DEFAULT_ACCOUNT_COLOR,
 };
+
+/** Port dont le chiffrement est imposé : la case SSL n'y change rien. */
+const isStandardPort = (port: number) =>
+  directTls(port, true) === directTls(port, false);
 
 export default function MailAccountModal({
   isOpen,
@@ -234,22 +239,28 @@ export default function MailAccountModal({
             </div>
           </div>
 
+          <p className="text-xs opacity-70">
+            Le chiffrement est réglé par le port : SSL direct pour 465 et 993, STARTTLS
+            pour 587 et 143.
+          </p>
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={values.imapSecure}
+                checked={directTls(values.imapPort, values.imapSecure)}
+                disabled={isStandardPort(values.imapPort)}
                 onChange={(e) => set("imapSecure", e.target.checked)}
               />
-              IMAP SSL/TLS
+              IMAP SSL direct
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={values.smtpSecure}
+                checked={directTls(values.smtpPort, values.smtpSecure)}
+                disabled={isStandardPort(values.smtpPort)}
                 onChange={(e) => set("smtpSecure", e.target.checked)}
               />
-              SMTP SSL (port 465)
+              SMTP SSL direct
             </label>
             <button
               type="button"

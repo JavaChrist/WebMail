@@ -34,6 +34,11 @@ export async function POST(request: Request) {
         await fn();
         return null;
       } catch (error) {
+        const { code, message } = (error ?? {}) as { code?: string; message?: string };
+        // Le port et le motif technique suffisent au diagnostic : ni adresse ni mot de passe.
+        const port = protocol === "SMTP" ? credentials.smtpPort : credentials.imapPort;
+        const detail = code === "EAUTH" ? "" : String(message).replace(/\S+@\S+/g, "…").slice(0, 200);
+        console.warn(`Test ${protocol} refusé (port ${port}) :`, code ?? "", detail);
         return describeMailError(error, protocol).message;
       }
     };
