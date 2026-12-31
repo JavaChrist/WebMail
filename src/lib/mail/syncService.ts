@@ -1,91 +1,61 @@
-import Imap from "imap";
-import { simpleParser, AddressObject } from "mailparser";
+import { createHash } from "node:crypto";
+import type { ImapFlow, ListResponse } from "imapflow";
+import {
+  FieldValue,
+  Timestamp,
+  type DocumentReference,
+  type WriteBatch,
+} from "firebase-admin/firestore";
 import { adminDb } from "@/config/firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
-import type { FolderType, MailAddress, MailAttachment } from "@/types/mail";
+import type { FolderType } from "@/types/mail";
 import {
   FOLDER_LABELS,
   FOLDER_ORDER,
   SYSTEM_FOLDER_TYPES,
   resolveFolderTypeFromImap,
 } from "./constants";
-import { decryptPassword } from "./crypto";
+import { withImap, type OwnedAccount } from "./accountAccess";
+import { ensureMailbox, loadServerFolders } from "./imapFolders";
+import { parseMessage, type ParsedMessage } from "./messageParser";
+import {
+  diffFolder,
+  planBackfill,
+  planNew,
+  type ServerState,
+} from "./syncPlan";
 
 const ACCOUNTS = "mailAccounts";
 const FOLDERS = "mailFolders";
 const MESSAGES = "mailMessages";
 
-/** Nombre maximum de messages récupérés par dossier et par passe de synchro. */
+/** Budget d'une passe : reste sous `maxDuration` (60 s) même avec un lot en cours. */
+const TIME_BUDGET_MS = 35_000;
+/** Messages importés par dossier et par passe (nouveaux, puis historique). */
 const PER_FOLDER_LIMIT = 60;
-/** Nombre maximum de dossiers traités par passe (tient dans la fenêtre serverless). */
-const MAX_FOLDERS_PER_SYNC = 8;
-/** Timeout global de la passe de synchro (< maxDuration Vercel de 60 s). */
-const SYNC_TIMEOUT_MS = 50000;
-
-/**
- * Firestore limite chaque champ (et document) à ~1 Mio. On borne le contenu
- * HTML/texte sous cette limite (avec marge) pour éviter les erreurs
- * INVALID_ARGUMENT lors de la sauvegarde d'e-mails volumineux (images base64…).
- */
-const HTML_MAX_BYTES = 700_000;
-const TEXT_MAX_BYTES = 120_000;
-
-/**
- * Bornes de commit Firestore : la limite de payload d'une requête batch est
- * ~10 Mio (11 534 336 octets). On reste largement en dessous (≈8 Mo) et on
- * borne aussi le nombre de documents, en committant dès que l'une des deux
- * limites est atteinte.
- */
+/** Messages téléchargés et analysés ensemble (borne la mémoire). */
+const CHUNK_SIZE = 10;
+/** Derniers messages dont on suit l'état lu / favori / supprimé. */
+const RECONCILE_WINDOW = 200;
+/** Reprise de l'ancienne version : messages rattachés par dossier, et par lot. */
+const ADOPT_WINDOW = 1000;
+const ADOPT_CHUNK = 200;
+const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
+/** Limites d'un batch Firestore : 500 écritures et ~10 Mio. */
 const MAX_BATCH_BYTES = 8_000_000;
-const MAX_DOCS_PER_BATCH = 50;
+const MAX_BATCH_WRITES = 400;
 
-function clampToBytes(
-  value: string | undefined | null,
-  maxBytes: number
-): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
-  let slice = value;
-  while (Buffer.byteLength(slice, "utf8") > maxBytes && slice.length > 0) {
-    slice = slice.slice(0, Math.floor(slice.length * 0.9));
-  }
-  return `${slice}\n\n[… message tronqué — trop volumineux pour l'aperçu]`;
+/** Ancienneté maximale de l'historique importé (`MAIL_HISTORY_DAYS`, 90 par défaut). */
+function historyStart(): Date {
+  const days = Number(process.env.MAIL_HISTORY_DAYS) || 90;
+  return new Date(Date.now() - days * 86_400_000);
 }
 
-/** Estimation (octets) de la taille d'un document message pour le découpage des batches. */
-function estimateDocBytes(doc: Record<string, unknown>): number {
-  const html = (doc.contentHtml as string) || "";
-  const text = (doc.contentText as string) || "";
-  const meta =
-    ((doc.subject as string) || "") +
-    ((doc.snippet as string) || "") +
-    JSON.stringify(doc.from ?? {}) +
-    JSON.stringify(doc.to ?? []) +
-    JSON.stringify(doc.cc ?? []) +
-    JSON.stringify(doc.attachments ?? []);
-  return (
-    Buffer.byteLength(html, "utf8") +
-    Buffer.byteLength(text, "utf8") +
-    Buffer.byteLength(meta, "utf8") +
-    2000
-  );
-}
-
-interface AccountData {
-  email: string;
-  password: string;
-  imapServer: string;
-  imapPort: number;
-  imapSecure?: boolean;
-  userId: string;
-}
-
-interface MailboxInfo {
-  path: string;
-  name: string;
-  attribs: string[];
-  selectable: boolean;
-  folderType: FolderType;
+export interface SyncResult {
+  synced: number;
+  removed: number;
+  folders: number;
+  /** Il reste des messages à importer : relancer une passe. */
+  pending: boolean;
 }
 
 interface FolderRecord {
@@ -93,519 +63,598 @@ interface FolderRecord {
   folderType: FolderType;
   imapPath: string;
   lastSeenUid: number;
+  /** `undefined` : dossier synchronisé par l'ancienne version. */
+  backfillUid?: number;
   uidValidity: number;
+  syncSignature: string;
+  lastSyncedAt: number;
 }
 
-interface ExistingFolder {
-  id: string;
-  folderType?: FolderType;
-  systemFolder?: boolean;
-  imapPath?: string;
-  lastSeenUid?: number;
-  uidValidity?: number;
-}
+/** Regroupe les écritures et les envoie avant d'atteindre les limites Firestore. */
+class BatchWriter {
+  private batch: WriteBatch = adminDb.batch();
+  private count = 0;
+  private bytes = 0;
 
-interface ParsedMessage {
-  messageId: string;
-  imapUid: number;
-  from: MailAddress;
-  to: MailAddress[];
-  cc: MailAddress[];
-  subject: string;
-  snippet: string;
-  contentHtml: string;
-  contentText: string;
-  timestamp: Date;
-  hasAttachments: boolean;
-  attachments: MailAttachment[];
-  read: boolean;
-  starred: boolean;
-}
-
-function addressToList(
-  value: AddressObject | AddressObject[] | undefined
-): MailAddress[] {
-  if (!value) return [];
-  const arr = Array.isArray(value) ? value : [value];
-  const out: MailAddress[] = [];
-  arr.forEach((a) => {
-    a.value.forEach((v) => {
-      if (v.address) {
-        const addr: MailAddress = { email: v.address };
-        if (v.name) addr.name = v.name;
-        out.push(addr);
-      }
-    });
-  });
-  return out;
-}
-
-function createImap(account: AccountData, password: string): Imap {
-  return new Imap({
-    user: account.email,
-    password,
-    host: account.imapServer || "imap.ionos.com",
-    port: account.imapPort || 993,
-    tls: account.imapSecure !== false,
-    tlsOptions: {
-      rejectUnauthorized: false,
-      servername: account.imapServer,
-      minVersion: "TLSv1.2",
-    },
-    // Échouer vite et proprement plutôt que de « pendre » jusqu'au kill Vercel.
-    connTimeout: 15000,
-    authTimeout: 15000,
-  });
-}
-
-/** Heuristique : déduit le folderType d'une boîte IMAP via ses attributs SPECIAL-USE puis son nom. */
-function resolveType(name: string, attribs: string[]): FolderType {
-  const upper = attribs.map((a) => a.toUpperCase());
-  if (name.toUpperCase() === "INBOX") return "inbox";
-  if (upper.includes("\\SENT")) return "sent";
-  if (upper.includes("\\DRAFTS")) return "drafts";
-  if (upper.includes("\\JUNK")) return "spam";
-  if (upper.includes("\\TRASH")) return "trash";
-  if (upper.includes("\\ARCHIVE")) return "archive";
-  const byName = resolveFolderTypeFromImap(name);
-  if (byName) return byName;
-  return "custom";
-}
-
-function flattenBoxes(
-  boxes: Imap.MailBoxes,
-  prefix: string,
-  parentDelimiter: string
-): MailboxInfo[] {
-  const out: MailboxInfo[] = [];
-  for (const name of Object.keys(boxes)) {
-    const box = boxes[name];
-    const delim = box.delimiter || parentDelimiter || "/";
-    const path = prefix ? `${prefix}${delim}${name}` : name;
-    const attribs = box.attribs || [];
-    const selectable = !attribs
-      .map((a) => a.toUpperCase())
-      .includes("\\NOSELECT");
-    out.push({
-      path,
-      name,
-      attribs,
-      selectable,
-      folderType: resolveType(name, attribs),
-    });
-    if (box.children) {
-      out.push(...flattenBoxes(box.children, path, delim));
-    }
+  async set(ref: DocumentReference, data: Record<string, unknown>) {
+    const size = Buffer.byteLength(JSON.stringify(data), "utf8");
+    if (this.bytes + size > MAX_BATCH_BYTES) await this.flush();
+    this.batch.set(ref, data);
+    this.bytes += size;
+    await this.written();
   }
-  return out;
+  async update(ref: DocumentReference, data: Record<string, unknown>) {
+    this.batch.update(ref, data);
+    await this.written();
+  }
+  async delete(ref: DocumentReference) {
+    this.batch.delete(ref);
+    await this.written();
+  }
+  private async written() {
+    if (++this.count >= MAX_BATCH_WRITES) await this.flush();
+  }
+  async flush() {
+    if (!this.count) return;
+    await this.batch.commit();
+    this.batch = adminDb.batch();
+    this.count = 0;
+    this.bytes = 0;
+  }
 }
 
-function getBoxesP(imap: Imap): Promise<Imap.MailBoxes> {
-  return new Promise((resolve, reject) => {
-    imap.getBoxes((err, boxes) => (err ? reject(err) : resolve(boxes)));
-  });
-}
+const SPECIAL_USE: Record<string, FolderType> = {
+  "\\inbox": "inbox",
+  "\\sent": "sent",
+  "\\drafts": "drafts",
+  "\\junk": "spam",
+  "\\trash": "trash",
+  "\\archive": "archive",
+};
 
-function openBoxP(
-  imap: Imap,
-  path: string,
-  readOnly = true
-): Promise<Imap.Box | null> {
-  return new Promise((resolve) => {
-    imap.openBox(path, readOnly, (err, box) => resolve(err ? null : box));
-  });
-}
-
-function searchP(imap: Imap, criteria: unknown[]): Promise<number[]> {
-  return new Promise((resolve) => {
-    imap.search(criteria as never[], (err, uids) =>
-      resolve(err || !uids ? [] : uids)
-    );
-  });
-}
-
-function fetchByUids(imap: Imap, uids: number[]): Promise<ParsedMessage[]> {
-  return new Promise((resolve) => {
-    if (uids.length === 0) {
-      resolve([]);
-      return;
-    }
-    const messages: ParsedMessage[] = [];
-    let expected = 0;
-    let parsed = 0;
-    let ended = false;
-
-    const maybeResolve = () => {
-      if (ended && parsed >= expected) resolve(messages);
-    };
-
-    const f = imap.fetch(uids, { bodies: "", struct: true, markSeen: false });
-    f.on("message", (msg) => {
-      expected++;
-      let buffer = "";
-      let uid = 0;
-      let flags: string[] = [];
-      msg.on("body", (stream) => {
-        stream.on("data", (chunk) => {
-          buffer += chunk.toString("utf8");
-        });
-      });
-      msg.once("attributes", (attrs) => {
-        uid = attrs.uid;
-        flags = attrs.flags || [];
-      });
-      msg.once("end", async () => {
-        try {
-          const p = await simpleParser(buffer);
-          const text = p.text || "";
-          const upperFlags = flags.map((fl) => fl.toUpperCase());
-          messages.push({
-            messageId: p.messageId || `uid_${uid}@imap`,
-            imapUid: uid,
-            from: addressToList(p.from)[0] ?? { email: "" },
-            to: addressToList(p.to),
-            cc: addressToList(p.cc),
-            subject: p.subject || "",
-            snippet: text.replace(/\s+/g, " ").trim().slice(0, 160),
-            contentHtml: p.html || p.textAsHtml || "",
-            contentText: text,
-            timestamp: p.date || new Date(),
-            hasAttachments: (p.attachments?.length ?? 0) > 0,
-            attachments: (p.attachments || []).map((a, i) => {
-              const att: MailAttachment = {
-                filename: a.filename || "piece-jointe",
-                index: i,
-              };
-              if (a.contentType) att.contentType = a.contentType;
-              if (typeof a.size === "number") att.size = a.size;
-              return att;
-            }),
-            read: upperFlags.includes("\\SEEN"),
-            starred: upperFlags.includes("\\FLAGGED"),
-          });
-        } catch {
-          // erreurs de parsing ignorées par message
-        } finally {
-          parsed++;
-          maybeResolve();
-        }
-      });
-    });
-    f.once("error", () => {
-      ended = true;
-      maybeResolve();
-    });
-    f.once("end", () => {
-      ended = true;
-      maybeResolve();
-    });
-  });
+function mailboxType(box: ListResponse): FolderType {
+  if (box.path.toUpperCase() === "INBOX") return "inbox";
+  return (
+    SPECIAL_USE[(box.specialUse ?? "").toLowerCase()] ??
+    resolveFolderTypeFromImap(box.name) ??
+    "custom"
+  );
 }
 
 /**
- * Réconcilie les boîtes IMAP réelles avec les documents mailFolders :
- * - garantit les 6 dossiers système,
- * - associe chaque boîte système à son folderType (avec imapPath),
- * - crée les dossiers `custom` pour les boîtes non reconnues.
- * Retourne une map imapPath -> FolderRecord pour les boîtes synchronisables.
+ * Associe les boîtes IMAP aux dossiers de l'application : garantit les dossiers
+ * système et crée un dossier personnalisé pour chaque autre boîte.
  */
 async function reconcileFolders(
-  userId: string,
-  accountId: string,
-  mailboxes: MailboxInfo[]
-): Promise<Map<string, FolderRecord>> {
+  account: OwnedAccount,
+  boxes: ListResponse[]
+): Promise<FolderRecord[]> {
   const snap = await adminDb
     .collection(FOLDERS)
-    .where("accountId", "==", accountId)
+    .where("accountId", "==", account.id)
     .get();
-  const existing: ExistingFolder[] = snap.docs.map((d) => ({
-    id: d.id,
-    ...(d.data() as Omit<ExistingFolder, "id">),
-  }));
-
   const now = Timestamp.now();
   const batch = adminDb.batch();
-  let hasWrites = false;
 
-  const byType = new Map<string, string>();
-  const byPath = new Map<string, ExistingFolder>();
-  existing.forEach((f) => {
-    if (f.folderType && f.folderType !== "custom" && !byType.has(f.folderType)) {
-      byType.set(f.folderType, f.id);
-    }
-    if (f.imapPath) byPath.set(f.imapPath, f);
+  const toRecord = (id: string, d: Record<string, unknown>): FolderRecord => ({
+    id,
+    folderType: (d.folderType as FolderType) ?? "custom",
+    imapPath: (d.imapPath as string) ?? "",
+    lastSeenUid: Number(d.lastSeenUid) || 0,
+    backfillUid: typeof d.backfillUid === "number" ? d.backfillUid : undefined,
+    uidValidity: Number(d.uidValidity) || 0,
+    syncSignature: (d.syncSignature as string) ?? "",
+    lastSyncedAt:
+      d.lastSyncedAt instanceof Timestamp ? d.lastSyncedAt.toMillis() : 0,
   });
-
-  for (const type of SYSTEM_FOLDER_TYPES) {
-    if (byType.has(type)) continue;
+  const create = (
+    name: string,
+    folderType: FolderType,
+    imapPath: string
+  ): FolderRecord => {
     const ref = adminDb.collection(FOLDERS).doc();
-    batch.set(ref, {
-      userId,
-      accountId,
+    const data = {
+      userId: account.userId,
+      accountId: account.id,
       parentFolderId: null,
-      name: FOLDER_LABELS[type],
-      folderType: type,
-      systemFolder: true,
-      sortOrder: FOLDER_ORDER[type],
-      imapPath: "",
+      name,
+      folderType,
+      systemFolder: folderType !== "custom",
+      sortOrder: FOLDER_ORDER[folderType],
+      imapPath,
       unreadCount: 0,
       lastSeenUid: 0,
       uidValidity: 0,
       createdAt: now,
       updatedAt: now,
-    });
-    const created: ExistingFolder = {
-      id: ref.id,
-      folderType: type,
-      systemFolder: true,
-      imapPath: "",
-      lastSeenUid: 0,
-      uidValidity: 0,
     };
-    existing.push(created);
-    byType.set(type, ref.id);
-    hasWrites = true;
+    batch.set(ref, data);
+    return toRecord(ref.id, data);
+  };
+
+  const existing = snap.docs.map((d) => toRecord(d.id, d.data()));
+  for (const type of SYSTEM_FOLDER_TYPES) {
+    if (!existing.some((f) => f.folderType === type)) {
+      existing.push(create(FOLDER_LABELS[type], type, ""));
+    }
   }
 
-  const result = new Map<string, FolderRecord>();
-  const usedSystemTypes = new Set<string>();
+  // Les boîtes annoncées SPECIAL-USE priment sur celles reconnues par leur nom.
+  const selectable = boxes
+    .filter((b) => !b.flags.has("\\Noselect") && !b.flags.has("\\NonExistent"))
+    .sort((a, b) => Number(!!b.specialUse) - Number(!!a.specialUse));
+  const paths = new Set(selectable.map((b) => b.path));
+  const result: FolderRecord[] = [];
 
-  for (const mb of mailboxes) {
-    if (!mb.selectable) continue;
-    let folderDoc: ExistingFolder | undefined;
-
-    if (mb.folderType !== "custom") {
-      // une seule boîte synchronisée par type système (évite les doublons Sent/Sent Items)
-      if (usedSystemTypes.has(mb.folderType)) continue;
-      usedSystemTypes.add(mb.folderType);
-      const id = byType.get(mb.folderType);
-      folderDoc = existing.find((f) => f.id === id);
-      if (folderDoc && folderDoc.imapPath !== mb.path) {
-        batch.update(adminDb.collection(FOLDERS).doc(folderDoc.id), {
-          imapPath: mb.path,
+  for (const box of selectable) {
+    let folder = existing.find((f) => f.imapPath === box.path);
+    if (!folder) {
+      const type = mailboxType(box);
+      const system =
+        type === "custom"
+          ? undefined
+          : existing.find((f) => f.folderType === type);
+      // Une association encore valide est conservée ; une seconde boîte du même
+      // type (« Sent » et « Sent Items ») devient un dossier à part entière.
+      if (system && !(system.imapPath && paths.has(system.imapPath))) {
+        folder = system;
+        folder.imapPath = box.path;
+        folder.uidValidity = 0;
+        batch.update(adminDb.collection(FOLDERS).doc(folder.id), {
+          imapPath: box.path,
           updatedAt: now,
         });
-        folderDoc.imapPath = mb.path;
-        hasWrites = true;
-      }
-    } else {
-      folderDoc = byPath.get(mb.path);
-      if (!folderDoc) {
-        const ref = adminDb.collection(FOLDERS).doc();
-        const data = {
-          userId,
-          accountId,
-          parentFolderId: null,
-          name: mb.name,
-          folderType: "custom" as FolderType,
-          systemFolder: false,
-          sortOrder: FOLDER_ORDER.custom,
-          imapPath: mb.path,
-          unreadCount: 0,
-          lastSeenUid: 0,
-          uidValidity: 0,
-          createdAt: now,
-          updatedAt: now,
-        };
-        batch.set(ref, data);
-        folderDoc = {
-          id: ref.id,
-          folderType: "custom",
-          systemFolder: false,
-          imapPath: mb.path,
-          lastSeenUid: 0,
-          uidValidity: 0,
-        };
-        byPath.set(mb.path, folderDoc);
-        hasWrites = true;
+      } else {
+        folder = create(box.name, "custom", box.path);
+        existing.push(folder);
       }
     }
-
-    if (folderDoc) {
-      result.set(mb.path, {
-        id: folderDoc.id,
-        folderType: mb.folderType,
-        imapPath: mb.path,
-        lastSeenUid: Number(folderDoc.lastSeenUid) || 0,
-        uidValidity: Number(folderDoc.uidValidity) || 0,
-      });
-    }
+    result.push(folder);
   }
-
-  if (hasWrites) await batch.commit();
+  await batch.commit();
   return result;
 }
 
-export async function syncAccount(
-  accountId: string
-): Promise<{ synced: number; total: number; folders: number }> {
-  const accountSnap = await adminDb.collection(ACCOUNTS).doc(accountId).get();
-  if (!accountSnap.exists) throw new Error("Compte introuvable");
-  const account = accountSnap.data() as AccountData;
-  if (!account.email || !account.password) {
-    throw new Error("Configuration du compte incomplète");
+interface ExistingDoc {
+  ref: DocumentReference;
+  primaryFolderId: string;
+  imapFolderId: string | null;
+  imapUid: number | null;
+  read: boolean;
+  starred: boolean;
+}
+
+/** Identifiant donné par l'ancienne version aux messages sans Message-ID. */
+const oldIdOf = (uid: number) => `uid_${uid}@imap`;
+
+async function findExisting(
+  account: OwnedAccount,
+  messageIds: string[]
+): Promise<Map<string, ExistingDoc>> {
+  const out = new Map<string, ExistingDoc>();
+  const unique = Array.from(new Set(messageIds));
+  for (let i = 0; i < unique.length; i += 30) {
+    const snap = await adminDb
+      .collection(MESSAGES)
+      .where("accountId", "==", account.id)
+      .where("messageId", "in", unique.slice(i, i + 30))
+      .select(
+        "messageId",
+        "primaryFolderId",
+        "imapFolderId",
+        "imapUid",
+        "read",
+        "starred"
+      )
+      .get();
+    snap.docs.forEach((d) => {
+      const data = d.data();
+      out.set(data.messageId, {
+        ref: d.ref,
+        primaryFolderId: data.primaryFolderId,
+        imapFolderId: data.imapFolderId ?? null,
+        imapUid: data.imapUid ?? null,
+        read: Boolean(data.read),
+        starred: Boolean(data.starred),
+      });
+    });
+  }
+  return out;
+}
+
+class AccountSync {
+  synced = 0;
+  removed = 0;
+  private readonly deadline = Date.now() + TIME_BUDGET_MS;
+
+  constructor(
+    private readonly client: ImapFlow,
+    private readonly account: OwnedAccount
+  ) {}
+
+  private get outOfTime() {
+    return Date.now() > this.deadline;
   }
 
-  const userId = account.userId;
-  const password = decryptPassword(account.password);
-  const imap = createImap(account, password);
+  async run(): Promise<SyncResult> {
+    const records = await reconcileFolders(this.account, await this.client.list());
+    // Réception, puis dossiers système, puis les autres en commençant par le
+    // moins récemment synchronisé : aucun dossier n'est oublié.
+    const rank = (r: FolderRecord) =>
+      r.folderType === "inbox" ? 0 : r.folderType !== "custom" ? 1 : 2;
+    records.sort((a, b) => rank(a) - rank(b) || a.lastSyncedAt - b.lastSyncedAt);
 
-  return new Promise((resolve, reject) => {
-    const globalTimeout = setTimeout(() => {
-      try {
-        imap.end();
-      } catch {
-        /* noop */
+    let pending = false;
+    const visit = async (
+      record: FolderRecord,
+      fn: (uids: number[]) => Promise<boolean>
+    ) => {
+      if (this.outOfTime) {
+        pending = true;
+        return;
       }
-      reject(new Error("Délai de synchronisation IMAP dépassé"));
-    }, SYNC_TIMEOUT_MS);
-
-    imap.once("ready", async () => {
+      let lock;
       try {
-        const boxes = await getBoxesP(imap);
-        const mailboxes = flattenBoxes(boxes, "", imap.delimiter || "/");
-        const recs = await reconcileFolders(userId, accountId, mailboxes);
+        lock = await this.client.getMailboxLock(record.imapPath);
+      } catch (error) {
+        if (!this.client.usable) throw error;
+        return; // boîte inaccessible : les autres continuent
+      }
+      try {
+        const uids = await this.client.search({ all: true }, { uid: true });
+        // `false` = échec de la commande : ne surtout pas conclure « vide ».
+        if (!Array.isArray(uids)) return;
+        if (await fn(uids)) pending = true;
+      } finally {
+        lock.release();
+      }
+    };
 
-        const existingSnap = await adminDb
-          .collection(MESSAGES)
-          .where("accountId", "==", accountId)
-          .get();
-        const existingIds = new Set(
-          existingSnap.docs.map((d) => d.data().messageId as string)
-        );
+    for (const r of records) await visit(r, (uids) => this.syncRecent(r, uids));
+    for (const r of records) {
+      if (r.backfillUid !== 0) await visit(r, (uids) => this.syncHistory(r, uids));
+    }
 
-        let syncedCount = 0;
-        let totalSeen = 0;
-        const now = Timestamp.now();
+    await adminDb
+      .collection(ACCOUNTS)
+      .doc(this.account.id)
+      .update({ lastSyncAt: Timestamp.now() });
+    return {
+      synced: this.synced,
+      removed: this.removed,
+      folders: records.length,
+      pending,
+    };
+  }
 
-        // Priorité INBOX puis dossiers système, et bornage du nombre de dossiers
-        // par passe pour tenir dans la fenêtre serverless. La sync incrémentale
-        // (par UID) reprendra les dossiers restants au prochain appel.
-        const priority = (ft: FolderType) =>
-          ft === "inbox" ? 0 : ft !== "custom" ? 1 : 2;
-        const orderedRecs = Array.from(recs.entries())
-          .sort((a, b) => priority(a[1].folderType) - priority(b[1].folderType))
-          .slice(0, MAX_FOLDERS_PER_SYNC);
+  private async saveFolder(record: FolderRecord, patch: Partial<FolderRecord>) {
+    Object.assign(record, patch);
+    await adminDb
+      .collection(FOLDERS)
+      .doc(record.id)
+      .update({ ...patch, updatedAt: Timestamp.now() });
+  }
 
-        for (const [path, rec] of orderedRecs) {
-          // eslint-disable-next-line no-await-in-loop
-          const box = await openBoxP(imap, path, true);
-          if (!box) continue;
+  private async syncRecent(record: FolderRecord, uids: number[]) {
+    const mailbox = this.client.mailbox;
+    const validity = mailbox ? Number(mailbox.uidValidity) : 0;
+    if (validity !== record.uidValidity) await this.resetFolder(record, validity);
 
-          let lastUid = rec.lastSeenUid;
-          if (box.uidvalidity !== rec.uidValidity) lastUid = 0;
+    if (record.lastSeenUid === 0) {
+      // Premier passage : tout l'existant relève de l'historique.
+      const top = uids.length ? Math.max(...uids) : 0;
+      await this.saveFolder(record, { lastSeenUid: top, backfillUid: top + 1 });
+    } else {
+      if (record.backfillUid === undefined && !(await this.adoptLegacy(record, uids))) {
+        return true;
+      }
+      await this.reconcileState(record, uids);
+    }
 
-          // eslint-disable-next-line no-await-in-loop
-          const found =
-            lastUid > 0
-              ? await searchP(imap, [["UID", `${lastUid + 1}:*`]])
-              : await searchP(imap, ["ALL"]);
+    const fresh = planNew(uids, record.lastSeenUid, PER_FOLDER_LIMIT);
+    for (let i = 0; i < fresh.length; i += CHUNK_SIZE) {
+      if (this.outOfTime) return true;
+      const chunk = fresh.slice(i, i + CHUNK_SIZE);
+      await this.importMessages(record, chunk);
+      await this.saveFolder(record, { lastSeenUid: Math.max(...chunk) });
+    }
+    await adminDb
+      .collection(FOLDERS)
+      .doc(record.id)
+      .update({ lastSyncedAt: Timestamp.now() });
+    return planNew(uids, record.lastSeenUid, 1).length > 0;
+  }
 
-          const candidates = found
-            .filter((u) => u > lastUid)
-            .sort((a, b) => a - b);
-          const slice = candidates.slice(-PER_FOLDER_LIMIT);
-          totalSeen += slice.length;
+  /** UIDVALIDITY a changé : tous les UID connus du dossier sont périmés. */
+  private async resetFolder(record: FolderRecord, validity: number) {
+    if (record.uidValidity !== 0) {
+      const snap = await adminDb
+        .collection(MESSAGES)
+        .where("imapFolderId", "==", record.id)
+        .select()
+        .get();
+      const writer = new BatchWriter();
+      for (const d of snap.docs) {
+        await writer.update(d.ref, { imapFolderId: null, imapUid: null });
+      }
+      await writer.flush();
+    }
+    record.backfillUid = undefined;
+    await this.saveFolder(record, {
+      uidValidity: validity,
+      lastSeenUid: 0,
+      syncSignature: "",
+    });
+  }
 
-          // eslint-disable-next-line no-await-in-loop
-          const parsed = await fetchByUids(imap, slice);
-          const maxUid = slice.length ? Math.max(...slice) : lastUid;
+  /**
+   * Dossier déjà synchronisé par l'ancienne version : rattache les messages
+   * connus à leur UID. Rien d'ancien n'est importé : l'ancienne version
+   * supprimait sans prévenir le serveur, et ces messages réapparaîtraient.
+   * Renvoie faux si le temps manque : la passe suivante recommence.
+   */
+  private async adoptLegacy(record: FolderRecord, uids: number[]) {
+    const seen = planBackfill(uids, record.lastSeenUid + 1, ADOPT_WINDOW);
+    for (let i = 0; i < seen.length; i += ADOPT_CHUNK) {
+      if (this.outOfTime) return false;
+      await this.importMessages(record, seen.slice(i, i + ADOPT_CHUNK), true);
+    }
+    await this.saveFolder(record, { backfillUid: 0 });
+    return true;
+  }
 
-          const fresh = parsed.filter((m) => !existingIds.has(m.messageId));
+  /** Répercute lu / favori / supprimé faits depuis un autre client. */
+  private async reconcileState(record: FolderRecord, uids: number[]) {
+    const recent = [...uids].sort((a, b) => a - b).slice(-RECONCILE_WINDOW);
+    const server = new Map<number, ServerState>();
+    if (recent.length) {
+      const list = await this.client.fetchAll(
+        recent,
+        { uid: true, flags: true },
+        { uid: true }
+      );
+      for (const m of list) {
+        server.set(m.uid, {
+          seen: m.flags?.has("\\Seen") ?? false,
+          flagged: m.flags?.has("\\Flagged") ?? false,
+        });
+      }
+      if (server.size !== recent.length) return; // réponse partielle
+    }
+    const signature = createHash("sha1")
+      .update(
+        recent
+          .map((u) => `${u}:${Number(server.get(u)?.seen)}${Number(server.get(u)?.flagged)}`)
+          .join(",")
+      )
+      .digest("base64");
+    if (signature === record.syncSignature) return;
 
-          // Découpage des batches borné en TAILLE (~8 Mo) et en nombre (50),
-          // pour ne jamais dépasser la limite de payload Firestore (~10 Mio).
-          let batch = adminDb.batch();
-          let batchCount = 0;
-          let batchBytes = 0;
-          const flushBatch = async () => {
-            if (batchCount === 0) return;
-            await batch.commit();
-            batch = adminDb.batch();
-            batchCount = 0;
-            batchBytes = 0;
-          };
+    // Moins de messages que la fenêtre : elle couvre tout le dossier.
+    const from = uids.length > recent.length ? recent[0] : 0;
+    const snap = await adminDb
+      .collection(MESSAGES)
+      .where("imapFolderId", "==", record.id)
+      .select("imapUid", "read", "starred", "altLocations")
+      .get();
+    const alternatives = new Map<string, { folderId: string; uid: number }[]>();
+    const local = snap.docs
+      .filter((d) => Number(d.data().imapUid) >= from)
+      .map((d) => {
+        const data = d.data();
+        alternatives.set(d.id, data.altLocations ?? []);
+        return {
+          id: d.id,
+          uid: Number(data.imapUid),
+          read: Boolean(data.read),
+          starred: Boolean(data.starred),
+        };
+      });
+    const { gone, changed } = diffFolder(local, server, record.folderType === "sent");
 
-          for (const m of fresh) {
-            existingIds.add(m.messageId);
-            const docData = {
-              userId,
-              accountId,
-              folderIds: [rec.id],
-              primaryFolderId: rec.id,
-              messageId: m.messageId,
-              imapUid: m.imapUid,
-              from: m.from,
-              to: m.to,
-              cc: m.cc,
-              subject: m.subject,
-              snippet: m.snippet,
-              contentHtml: clampToBytes(m.contentHtml, HTML_MAX_BYTES),
-              contentText: clampToBytes(m.contentText, TEXT_MAX_BYTES),
-              timestamp: Timestamp.fromDate(m.timestamp),
-              read: rec.folderType === "sent" ? true : m.read,
-              starred: m.starred,
-              hasAttachments: m.hasAttachments,
-              attachments: m.attachments,
-              flags: [],
-              createdAt: now,
-              updatedAt: now,
-            };
-            const estimated = estimateDocBytes(docData);
+    const writer = new BatchWriter();
+    const now = Timestamp.now();
+    for (const doc of changed) {
+      await writer.update(adminDb.collection(MESSAGES).doc(doc.id), {
+        read: doc.read,
+        starred: doc.starred,
+        updatedAt: now,
+      });
+    }
+    for (const doc of gone) {
+      const ref = adminDb.collection(MESSAGES).doc(doc.id);
+      const [next, ...rest] = alternatives.get(doc.id) ?? [];
+      if (next) {
+        // Le même message existe dans un autre dossier (déplacé ailleurs).
+        await writer.update(ref, {
+          primaryFolderId: next.folderId,
+          folderIds: [next.folderId],
+          imapFolderId: next.folderId,
+          imapUid: next.uid,
+          altLocations: rest,
+          updatedAt: now,
+        });
+      } else {
+        await writer.delete(ref);
+        this.removed++;
+      }
+    }
+    await writer.flush();
+    await this.saveFolder(record, { syncSignature: signature });
+  }
 
-            if (
-              batchCount > 0 &&
-              (batchCount >= MAX_DOCS_PER_BATCH ||
-                batchBytes + estimated > MAX_BATCH_BYTES)
-            ) {
-              // eslint-disable-next-line no-await-in-loop
-              await flushBatch();
-            }
+  /** Importe une tranche d'historique ; renvoie vrai s'il en reste. */
+  private async syncHistory(record: FolderRecord, all: number[]) {
+    if (record.backfillUid === undefined) return true;
+    // Les 60 derniers messages sont toujours importés, puis on borne par date.
+    let uids = all;
+    const start = planBackfill(all, record.backfillUid, PER_FOLDER_LIMIT);
+    const isFirst = record.backfillUid > record.lastSeenUid;
+    if (start.length && !isFirst) {
+      const dated = await this.client.search(
+        { since: historyStart() },
+        { uid: true }
+      );
+      if (!Array.isArray(dated)) return true;
+      uids = dated;
+    }
+    const todo = planBackfill(uids, record.backfillUid, PER_FOLDER_LIMIT);
+    for (let i = 0; i < todo.length; i += CHUNK_SIZE) {
+      if (this.outOfTime) return true;
+      const chunk = todo.slice(i, i + CHUNK_SIZE);
+      await this.importMessages(record, chunk);
+      await this.saveFolder(record, { backfillUid: Math.min(...chunk) });
+    }
+    if (todo.length === PER_FOLDER_LIMIT) return true;
+    if (isFirst && todo.length) return false;
+    await this.saveFolder(record, { backfillUid: 0 });
+    return false;
+  }
 
-            batch.set(adminDb.collection(MESSAGES).doc(), docData);
-            batchCount++;
-            batchBytes += estimated;
-            syncedCount++;
-          }
-          await flushBatch();
+  /**
+   * Enregistre les messages absents de l'application. `adoptOnly` : ne crée
+   * rien, rattache seulement les messages déjà connus.
+   */
+  private async importMessages(
+    record: FolderRecord,
+    uids: number[],
+    adoptOnly = false
+  ) {
+    const headers = await this.client.fetchAll(
+      uids,
+      { uid: true, envelope: true, flags: true, internalDate: true },
+      { uid: true }
+    );
+    const idOf = (m: (typeof headers)[number]) =>
+      m.envelope?.messageId?.trim() || `uid_${m.uid}@${record.id}`;
+    const ids = headers.map(idOf);
+    if (adoptOnly) ids.push(...headers.map((m) => oldIdOf(m.uid)));
+    const existing = await findExisting(this.account, ids);
+    const markSeen: number[] = [];
+    const markFlagged: number[] = [];
+    const writer = new BatchWriter();
+    const now = Timestamp.now();
+    const missing = new Map<number, (typeof headers)[number]>();
+    const blocked: number[] = [];
 
-          if (
-            maxUid !== rec.lastSeenUid ||
-            box.uidvalidity !== rec.uidValidity
-          ) {
-            // eslint-disable-next-line no-await-in-loop
-            await adminDb.collection(FOLDERS).doc(rec.id).update({
-              lastSeenUid: maxUid,
-              uidValidity: box.uidvalidity,
-              updatedAt: now,
-            });
-          }
+    for (const m of headers) {
+      let known = existing.get(idOf(m));
+      if (!known && adoptOnly && !m.envelope?.messageId) {
+        const old = existing.get(oldIdOf(m.uid));
+        if (old?.primaryFolderId === record.id) known = old;
+      }
+      if (known && adoptOnly && !known.imapFolderId) {
+        // L'ancienne version gardait « lu » et « favori » pour elle : on les
+        // transmet au serveur, sinon la synchronisation les effacerait.
+        if (known.read && !m.flags?.has("\\Seen")) markSeen.push(m.uid);
+        if (known.starred && !m.flags?.has("\\Flagged")) markFlagged.push(m.uid);
+      }
+      if (known) {
+        if (known.imapFolderId === record.id && known.imapUid === m.uid) continue;
+        if (!known.imapFolderId || known.imapFolderId === record.id) {
+          known.imapFolderId = record.id;
+          known.imapUid = m.uid;
+          await writer.update(known.ref, {
+            messageId: idOf(m),
+            imapFolderId: record.id,
+            imapUid: m.uid,
+          });
+        } else {
+          await writer.update(known.ref, {
+            altLocations: FieldValue.arrayUnion({ folderId: record.id, uid: m.uid }),
+          });
         }
+      } else if (!adoptOnly) {
+        const sender = m.envelope?.from?.[0]?.address?.toLowerCase();
+        if (
+          record.folderType === "inbox" &&
+          sender &&
+          this.account.blockedSenders.includes(sender)
+        ) {
+          blocked.push(m.uid);
+        } else {
+          missing.set(m.uid, m);
+        }
+      }
+    }
 
-        await adminDb
-          .collection(ACCOUNTS)
-          .doc(accountId)
-          .update({ lastSyncAt: now });
+    // Avant d'écrire les rattachements : un échec ici fera tout recommencer.
+    for (const [list, flag] of [
+      [markSeen, "\\Seen"],
+      [markFlagged, "\\Flagged"],
+    ] as const) {
+      if (list.length && !(await this.client.messageFlagsAdd(list, [flag], { uid: true }))) {
+        throw new Error(`Le serveur a refusé de marquer les messages ${flag}`);
+      }
+    }
 
-        clearTimeout(globalTimeout);
-        imap.end();
-        resolve({ synced: syncedCount, total: totalSeen, folders: recs.size });
-      } catch (e) {
-        clearTimeout(globalTimeout);
+    if (missing.size) {
+      const sources = await this.client.fetchAll(
+        Array.from(missing.keys()),
+        { uid: true, source: { maxLength: MAX_SOURCE_BYTES } },
+        { uid: true }
+      );
+      const added = new Set<string>();
+      for (const { uid, source } of sources) {
+        const head = missing.get(uid);
+        if (!head || !source) continue;
+        const messageId = idOf(head);
+        if (added.has(messageId)) continue;
+        let parsed: ParsedMessage;
         try {
-          imap.end();
+          parsed = await parseMessage(Buffer.from(source));
         } catch {
-          /* noop */
+          console.warn(`Message illisible ignoré (dossier ${record.id}, UID ${uid})`);
+          continue;
         }
-        reject(e);
+        added.add(messageId);
+        const date = parsed.date ?? new Date(head.internalDate ?? Date.now());
+        await writer.set(adminDb.collection(MESSAGES).doc(), {
+          userId: this.account.userId,
+          accountId: this.account.id,
+          folderIds: [record.id],
+          primaryFolderId: record.id,
+          messageId,
+          references: parsed.references,
+          imapFolderId: record.id,
+          imapUid: uid,
+          from: parsed.from,
+          replyTo: parsed.replyTo,
+          to: parsed.to,
+          cc: parsed.cc,
+          subject: parsed.subject,
+          snippet: parsed.snippet,
+          contentHtml: parsed.contentHtml,
+          contentText: parsed.contentText,
+          timestamp: Timestamp.fromDate(
+            Number.isNaN(date.getTime()) ? new Date() : date
+          ),
+          read:
+            record.folderType === "sent" || (head.flags?.has("\\Seen") ?? false),
+          starred: head.flags?.has("\\Flagged") ?? false,
+          hasAttachments: parsed.hasAttachments,
+          attachments: parsed.attachments,
+          flags: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+        this.synced++;
       }
-    });
+    }
+    await writer.flush();
+    if (blocked.length) await this.moveToSpam(blocked);
+  }
 
-    imap.once("error", (err: Error) => {
-      clearTimeout(globalTimeout);
-      reject(new Error(`Erreur de connexion IMAP: ${err.message}`));
-    });
+  /** Expéditeurs bloqués : le message part dans le Spam sur le serveur. */
+  private async moveToSpam(uids: number[]) {
+    const folders = await loadServerFolders(this.account.id);
+    const spam = folders.find((f) => f.folderType === "spam");
+    if (!spam) return;
+    const path = await ensureMailbox(this.client, spam, folders);
+    await this.client.messageMove(uids, path, { uid: true });
+  }
+}
 
-    imap.connect();
-  });
+export async function syncAccount(account: OwnedAccount): Promise<SyncResult> {
+  return withImap(account, (client) => new AccountSync(client, account).run());
 }

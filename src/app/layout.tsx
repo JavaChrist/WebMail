@@ -28,7 +28,7 @@ export const metadata: Metadata = {
       { url: "/icone/logo192.png", sizes: "192x192", type: "image/png" },
     ],
     shortcut: "/icone/logo32.png",
-    apple: "/icone/app-icon.png",
+    apple: "/icone/app-icon-192.png",
   },
   formatDetection: { telephone: false },
 };

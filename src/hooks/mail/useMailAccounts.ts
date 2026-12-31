@@ -21,7 +21,6 @@ export function useMailAccounts() {
       setLoading(false);
       return;
     }
-    setLoading(true);
     try {
       const list = await getAccountsByUser(user.uid);
       setAccounts(list);

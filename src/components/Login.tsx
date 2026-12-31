@@ -1,4 +1,5 @@
 "use client";
+import type { FirebaseError } from "firebase/app";
 import { useState, useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -45,9 +46,9 @@ export default function Login() {
     try {
       await sendPasswordResetEmail(auth, email.trim());
       setInfo(`Un email de réinitialisation a été envoyé à ${email.trim()}`);
-    } catch (err: any) {
+    } catch (err) {
       let msg = "Impossible d'envoyer l'email de réinitialisation";
-      switch (err.code) {
+      switch ((err as FirebaseError).code) {
         case "auth/invalid-email":
           msg = "L'adresse email n'est pas valide";
           break;
@@ -78,10 +79,10 @@ export default function Login() {
     try {
       await signInWithEmailAndPassword(auth, email, password);
       router.push("/app");
-    } catch (err: any) {
+    } catch (err) {
       let errorMessage = "Une erreur est survenue lors de la connexion";
 
-      switch (err.code) {
+      switch ((err as FirebaseError).code) {
         case "auth/invalid-email":
           errorMessage = "L'adresse email n'est pas valide";
           break;
@@ -116,11 +117,11 @@ export default function Login() {
     try {
       await signInWithPopup(auth, provider);
       router.push("/app");
-    } catch (error: any) {
+    } catch (error) {
       let errorMessage =
         "Une erreur est survenue lors de la connexion avec Google";
 
-      switch (error.code) {
+      switch ((error as FirebaseError).code) {
         case "auth/popup-closed-by-user":
           errorMessage = "La fenêtre de connexion Google a été fermée";
           break;
@@ -217,7 +218,7 @@ export default function Login() {
       <p className="mt-4 text-center text-gray-400">
         Pas encore de compte ?{" "}
         <a href="/register" className="text-blue-400 hover:text-blue-300">
-          S'inscrire
+          S&apos;inscrire
         </a>
       </p>
     </div>

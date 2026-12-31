@@ -5,6 +5,8 @@ import { Image as ImageIcon, Plus, X, Trash2, Loader2 } from "lucide-react";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { useTheme } from "@/context/ThemeContext";
 import { storage } from "@/config/firebase";
+import { sanitizeForEditor } from "@/lib/mail/mailHtml";
+import { escapeHtml } from "@/lib/mail/text";
 import type { SignatureData, SignatureSocial } from "@/types/mail";
 
 const ACCENT_DEFAULT = "#1a4ed8";
@@ -32,24 +34,7 @@ function socialLabel(type: string): string {
   return map[type] ?? type;
 }
 
-function esc(value: string | undefined): string {
-  return (value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/** Nettoyage HTML raisonnable : supprime scripts, gestionnaires inline et javascript:. */
-export function sanitizeSignatureHtml(html: string): string {
-  return html
-    .replace(/<\s*script[\s\S]*?<\s*\/\s*script\s*>/gi, "")
-    .replace(/<\s*\/?\s*(?:iframe|object|embed)[^>]*>/gi, "")
-    .replace(/\son\w+\s*=\s*"[^"]*"/gi, "")
-    .replace(/\son\w+\s*=\s*'[^']*'/gi, "")
-    .replace(/\son\w+\s*=\s*[^\s>]+/gi, "")
-    .replace(/javascript:/gi, "");
-}
+const esc = (value: string | undefined) => escapeHtml(value ?? "");
 
 /**
  * Génère le HTML de la signature (table 2 colonnes à styles INLINE) à partir
@@ -175,7 +160,7 @@ export default function MailSignatureEditor({
   const socials = current.socials ?? [];
 
   const emit = (next: SignatureData) =>
-    onChange(sanitizeSignatureHtml(generateSignatureHtml(next)), next);
+    onChange(sanitizeForEditor(generateSignatureHtml(next)), next);
   const update = (patch: Partial<SignatureData>) =>
     emit({ ...current, ...patch });
 
@@ -529,9 +514,9 @@ export default function MailSignatureEditor({
         <div>
           <textarea
             value={value}
-            onChange={(e) =>
-              onChange(sanitizeSignatureHtml(e.target.value), null)
-            }
+            // Nettoyé à l'affichage et à l'insertion : le faire à chaque frappe
+            // réécrirait les balises en cours de saisie.
+            onChange={(e) => onChange(e.target.value, null)}
             rows={8}
             placeholder="<table>…</table>"
             spellCheck={false}
@@ -551,7 +536,7 @@ export default function MailSignatureEditor({
           {value ? (
             <div
               className="text-sm text-gray-900"
-              dangerouslySetInnerHTML={{ __html: value }}
+              dangerouslySetInnerHTML={{ __html: sanitizeForEditor(value) }}
             />
           ) : (
             <p className="text-xs text-gray-400">

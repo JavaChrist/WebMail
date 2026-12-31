@@ -1,52 +1,42 @@
 import {
-  collection,
-  query,
-  where,
-  getDocs,
-  getDoc,
   addDoc,
-  updateDoc,
-  deleteDoc,
+  collection,
   doc,
-  Timestamp,
-  orderBy,
-  writeBatch,
   getCountFromServer,
+  getDoc,
+  getDocs,
   limit as fbLimit,
+  orderBy,
+  query,
+  Timestamp,
+  updateDoc,
+  where,
+  type QueryConstraint,
 } from "firebase/firestore";
 import { db } from "@/config/firebase";
-import type { MailMessage, MailAddress, MailAttachment } from "@/types/mail";
-
-function parseAddressesString(value?: string): MailAddress[] {
-  if (!value) return [];
-  return value
-    .split(/[,;]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((email) => ({ email }));
-}
+import type { ComposeDraft, MailAddress, MailMessage } from "@/types/mail";
+import { getAccountsByUser } from "./accountService";
+import { apiJson, currentUid } from "./apiClient";
+import { toDate } from "./firestoreMap";
+import type { MessageAction } from "./messageActions";
+import { htmlToPlainText, makeSnippet, parseAddressList } from "./text";
 
 const COLLECTION = "mailMessages";
-
-function toDate(value: unknown): Date {
-  if (value instanceof Timestamp) return value.toDate();
-  if (value instanceof Date) return value;
-  if (typeof value === "string" || typeof value === "number")
-    return new Date(value);
-  return new Date();
-}
+/** Limite de l'API d'actions (cf. MAX_ACTION_MESSAGES côté serveur). */
+const ACTION_CHUNK = 100;
 
 function normalizeAddress(value: unknown): MailAddress {
-  if (!value) return { email: "" };
   if (typeof value === "string") return { email: value };
-  const obj = value as Record<string, unknown>;
-  return { email: (obj.email as string) ?? "", name: obj.name as string | undefined };
+  const obj = (value ?? {}) as Record<string, unknown>;
+  return {
+    email: (obj.email as string) ?? "",
+    name: obj.name as string | undefined,
+  };
 }
 
 function normalizeAddressList(value: unknown): MailAddress[] {
   if (!value) return [];
-  if (Array.isArray(value)) return value.map(normalizeAddress);
-  return [normalizeAddress(value)];
+  return (Array.isArray(value) ? value : [value]).map(normalizeAddress);
 }
 
 function mapMessage(id: string, data: Record<string, unknown>): MailMessage {
@@ -59,9 +49,10 @@ function mapMessage(id: string, data: Record<string, unknown>): MailMessage {
     messageId: (data.messageId as string) ?? "",
     imapUid: data.imapUid as number | undefined,
     from: normalizeAddress(data.from),
+    replyTo: normalizeAddressList(data.replyTo),
     to: normalizeAddressList(data.to),
-    cc: data.cc ? normalizeAddressList(data.cc) : undefined,
-    bcc: data.bcc ? normalizeAddressList(data.bcc) : undefined,
+    cc: normalizeAddressList(data.cc),
+    bcc: normalizeAddressList(data.bcc),
     subject: (data.subject as string) ?? "",
     snippet: data.snippet as string | undefined,
     contentHtml: data.contentHtml as string | undefined,
@@ -73,239 +64,179 @@ function mapMessage(id: string, data: Record<string, unknown>): MailMessage {
     attachments: data.attachments as MailMessage["attachments"],
     flags: data.flags as string[] | undefined,
     isDraft: Boolean(data.isDraft),
+    replyToMessageId: data.replyToMessageId as string | undefined,
+    forwardMessageId: data.forwardMessageId as string | undefined,
     createdAt: toDate(data.createdAt),
     updatedAt: toDate(data.updatedAt),
   };
 }
 
-export async function listMessagesByFolder(
+/** Nombre de messages lus par la requête de secours, sans index composite. */
+const FALLBACK_LIMIT = 500;
+
+/**
+ * Messages les plus récents d'abord. Tant que l'index composite n'est pas
+ * déployé, Firestore refuse le tri : on lit alors un lot trié côté client.
+ */
+async function queryRecent(
+  constraints: QueryConstraint[],
+  max: number
+): Promise<MailMessage[]> {
+  const base = [where("userId", "==", currentUid()), ...constraints];
+  const run = async (extra: QueryConstraint[]) => {
+    const snap = await getDocs(query(collection(db, COLLECTION), ...base, ...extra));
+    return snap.docs.map((d) => mapMessage(d.id, d.data()));
+  };
+  try {
+    return await run([orderBy("timestamp", "desc"), fbLimit(max)]);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "failed-precondition") throw error;
+    console.warn("Index Firestore manquant : déployez firestore.indexes.json");
+    const list = await run([fbLimit(Math.max(max, FALLBACK_LIMIT))]);
+    return list
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+      .slice(0, max);
+  }
+}
+
+export function listMessagesByFolder(
   accountId: string,
-  folderId: string
+  folderId: string,
+  max: number
 ): Promise<MailMessage[]> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("accountId", "==", accountId),
-    where("primaryFolderId", "==", folderId),
-    orderBy("timestamp", "desc")
+  return queryRecent(
+    [where("accountId", "==", accountId), where("primaryFolderId", "==", folderId)],
+    max
   );
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => mapMessage(d.id, d.data()));
 }
 
 /**
- * Récupère un ensemble de messages de l'utilisateur (tous comptes/dossiers)
- * pour la recherche globale. Firestore ne gère pas le full-text : on rapatrie
- * un lot borné (par défaut 500) puis on filtre `contains` côté client.
- *
- * Pas de `orderBy` ici pour éviter d'imposer un index composite
- * (userId + timestamp) : le tri par date est fait côté client.
+ * Messages de tous les comptes existants. Un compte supprimé autrefois a pu
+ * laisser des messages : ils ne peuvent plus être ouverts, on les écarte.
  */
-export async function searchMessagesByUser(
-  userId: string,
-  max = 500
+async function queryAllAccounts(
+  constraints: QueryConstraint[],
+  max: number
 ): Promise<MailMessage[]> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("userId", "==", userId),
-    fbLimit(max)
-  );
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => mapMessage(d.id, d.data()))
-    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  const accounts = await getAccountsByUser(currentUid());
+  const known = new Set(accounts.map((a) => a.id));
+  const run = async (size: number) => {
+    const list = await queryRecent(constraints, size);
+    return {
+      kept: list.filter((m) => known.has(m.accountId)).slice(0, max),
+      complete: list.length < size,
+    };
+  };
+  const first = await run(max);
+  if (first.kept.length === max || first.complete || max >= FALLBACK_LIMIT) {
+    return first.kept;
+  }
+  return (await run(FALLBACK_LIMIT)).kept;
 }
 
-export async function listStarredMessages(
-  accountId: string
-): Promise<MailMessage[]> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("accountId", "==", accountId),
-    where("starred", "==", true)
-  );
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => mapMessage(d.id, d.data()))
-    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+/**
+ * Derniers messages de l'utilisateur (tous comptes) pour la recherche :
+ * Firestore n'a pas de recherche plein texte, le filtre est fait côté client.
+ */
+export function listRecentMessages(max: number): Promise<MailMessage[]> {
+  return queryAllAccounts([], max);
 }
 
-export async function getMessage(
-  messageId: string
-): Promise<MailMessage | null> {
-  const snap = await getDoc(doc(db, COLLECTION, messageId));
-  if (!snap.exists()) return null;
-  return mapMessage(snap.id, snap.data());
+export function listUnreadMessages(max: number): Promise<MailMessage[]> {
+  return queryAllAccounts([where("read", "==", false)], max);
 }
 
-export async function getUnreadCountByAccount(
-  accountId: string
+export async function getMessage(id: string): Promise<MailMessage | null> {
+  const snap = await getDoc(doc(db, COLLECTION, id));
+  return snap.exists() ? mapMessage(snap.id, snap.data()) : null;
+}
+
+/** Compte les messages d'un dossier sans les télécharger. */
+export async function countMessages(
+  folderId: string,
+  unreadOnly = false
 ): Promise<number> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("accountId", "==", accountId),
-    where("read", "==", false)
+  const snap = await getCountFromServer(
+    query(
+      collection(db, COLLECTION),
+      where("userId", "==", currentUid()),
+      where("primaryFolderId", "==", folderId),
+      ...(unreadOnly ? [where("read", "==", false)] : [])
+    )
   );
-  const snap = await getDocs(q);
-  return snap.size;
+  return snap.data().count;
 }
 
-export async function getUnreadCountsByFolder(
-  accountId: string
-): Promise<Record<string, number>> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("accountId", "==", accountId),
-    where("read", "==", false)
-  );
-  const snap = await getDocs(q);
-  const counts: Record<string, number> = {};
-  snap.docs.forEach((d) => {
-    const primary = d.data().primaryFolderId as string;
-    if (primary) counts[primary] = (counts[primary] ?? 0) + 1;
-  });
-  return counts;
-}
-
-export async function getUnreadCountByUser(userId: string): Promise<number> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("userId", "==", userId),
-    where("read", "==", false)
-  );
-  const snap = await getDocs(q);
-  return snap.size;
-}
-
-export async function markRead(
-  messageId: string,
-  read: boolean
+/** Applique une action dans l'application ET sur le serveur de messagerie. */
+export async function runMessageAction(
+  ids: string[],
+  action: MessageAction,
+  targetFolderId?: string
 ): Promise<void> {
-  await updateDoc(doc(db, COLLECTION, messageId), {
-    read,
-    updatedAt: Timestamp.now(),
-  });
+  for (let i = 0; i < ids.length; i += ACTION_CHUNK) {
+    await apiJson("/api/mail/messages/actions", {
+      ids: ids.slice(i, i + ACTION_CHUNK),
+      action,
+      targetFolderId,
+    });
+  }
 }
 
-export async function toggleStar(
-  messageId: string,
-  starred: boolean
-): Promise<void> {
-  await updateDoc(doc(db, COLLECTION, messageId), {
-    starred,
-    updatedAt: Timestamp.now(),
-  });
+/** Vide la corbeille (application et serveur) ; renvoie le nombre supprimé. */
+export async function emptyTrash(accountId: string): Promise<number> {
+  let deleted = 0;
+  for (let pass = 0; pass < 50; pass++) {
+    const res = await apiJson<{ deleted: number; pending: boolean }>(
+      "/api/mail/messages/empty-trash",
+      { accountId }
+    );
+    deleted += res.deleted;
+    if (!res.pending) return deleted;
+  }
+  return deleted;
 }
 
-export async function moveMessage(
-  messageId: string,
-  targetFolderId: string
-): Promise<void> {
-  await updateDoc(doc(db, COLLECTION, messageId), {
-    primaryFolderId: targetFolderId,
-    folderIds: [targetFolderId],
-    updatedAt: Timestamp.now(),
-  });
-}
-
-export async function deleteMessagePermanently(
-  messageId: string
-): Promise<void> {
-  await deleteDoc(doc(db, COLLECTION, messageId));
-}
-
-export interface SaveDraftInput {
-  id?: string;
-  userId: string;
-  accountId: string;
-  draftsFolderId: string;
-  from: MailAddress;
-  to?: string;
-  cc?: string;
-  bcc?: string;
-  subject?: string;
-  contentHtml?: string;
-  attachments?: MailAttachment[];
-}
-
-/**
- * Crée ou met à jour un brouillon (`isDraft: true`) dans le dossier Brouillons
- * du compte (scoping strict par accountId/userId). Renvoie l'id du document.
- */
-export async function saveDraft(input: SaveDraftInput): Promise<string> {
+/** Crée ou met à jour un brouillon ; renvoie son identifiant. */
+export async function saveDraft(
+  draft: ComposeDraft,
+  draftsFolderId: string,
+  from: MailAddress
+): Promise<string> {
   const now = Timestamp.now();
-  const html = input.contentHtml ?? "";
-  const attachments = input.attachments ?? [];
+  const attachments = draft.forwardAttachments ?? [];
   const payload = {
-    userId: input.userId,
-    accountId: input.accountId,
-    folderIds: [input.draftsFolderId],
-    primaryFolderId: input.draftsFolderId,
-    from: input.from,
-    to: parseAddressesString(input.to),
-    cc: parseAddressesString(input.cc),
-    bcc: parseAddressesString(input.bcc),
-    subject: input.subject || "(sans objet)",
-    snippet: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160),
-    contentHtml: html,
+    userId: currentUid(),
+    accountId: draft.accountId,
+    folderIds: [draftsFolderId],
+    primaryFolderId: draftsFolderId,
+    from: { email: from.email, name: from.name ?? "" },
+    to: parseAddressList(draft.to),
+    cc: parseAddressList(draft.cc),
+    bcc: parseAddressList(draft.bcc),
+    subject: draft.subject,
+    snippet: makeSnippet(htmlToPlainText(draft.body)),
+    contentHtml: draft.body,
     contentText: "",
     timestamp: now,
     read: true,
-    starred: false,
     isDraft: true,
+    replyToMessageId: draft.replyToMessageId ?? null,
+    forwardMessageId: draft.forwardMessageId ?? null,
     hasAttachments: attachments.length > 0,
     attachments,
-    flags: [],
     updatedAt: now,
   };
-
-  if (input.id) {
-    await updateDoc(doc(db, COLLECTION, input.id), payload);
-    return input.id;
+  if (draft.draftMessageId) {
+    await updateDoc(doc(db, COLLECTION, draft.draftMessageId), payload);
+    return draft.draftMessageId;
   }
   const ref = await addDoc(collection(db, COLLECTION), {
     ...payload,
     messageId: `draft_${Date.now()}@webmail`,
     imapUid: null,
+    starred: false,
+    flags: [],
     createdAt: now,
   });
   return ref.id;
-}
-
-/** Compte les messages d'un dossier (scopé par compte). */
-export async function countMessagesInFolder(
-  accountId: string,
-  folderId: string
-): Promise<number> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("accountId", "==", accountId),
-    where("primaryFolderId", "==", folderId)
-  );
-  const snap = await getCountFromServer(q);
-  return snap.data().count;
-}
-
-/**
- * Supprime DÉFINITIVEMENT tous les messages d'un dossier (scopé par compte),
- * par lots de 400 pour rester sous les limites Firestore. Renvoie le nombre
- * de messages supprimés.
- */
-export async function emptyFolder(
-  accountId: string,
-  folderId: string
-): Promise<number> {
-  const q = query(
-    collection(db, COLLECTION),
-    where("accountId", "==", accountId),
-    where("primaryFolderId", "==", folderId)
-  );
-  const snap = await getDocs(q);
-  const docs = snap.docs;
-  for (let i = 0; i < docs.length; i += 400) {
-    const slice = docs.slice(i, i + 400);
-    const batch = writeBatch(db);
-    slice.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
-  }
-  return docs.length;
 }

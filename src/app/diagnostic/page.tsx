@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { auth, db } from "@/config/firebase";
-import { collection, getDocs, query, where, deleteDoc, doc } from "firebase/firestore";
+import { useRouter } from "next/navigation";
+import { auth } from "@/config/firebase";
+import { getAccountsByUser } from "@/lib/mail/accountService";
 import { useTheme } from "@/context/ThemeContext";
 
 interface DiagnosticResult {
@@ -12,18 +13,11 @@ interface DiagnosticResult {
   details?: string;
 }
 
-interface CorruptedAccount {
-  id: string;
-  smtpServer?: string;
-  imapServer?: string;
-  [key: string]: unknown;
-}
-
 export default function DiagnosticPage() {
   const { isDarkMode } = useTheme();
+  const router = useRouter();
   const [results, setResults] = useState<DiagnosticResult[]>([]);
   const [isRunning, setIsRunning] = useState(false);
-  const [corruptedAccounts, setCorruptedAccounts] = useState<CorruptedAccount[]>([]);
 
   const runDiagnostics = async () => {
     setIsRunning(true);
@@ -93,40 +87,23 @@ export default function DiagnosticPage() {
     // Test 3: Accès Firestore
     if (auth.currentUser) {
       try {
-        const testCollection = collection(db, "emailAccounts");
-        const q = query(testCollection, where("userId", "==", auth.currentUser.uid));
-        const snapshot = await getDocs(q);
-
+        const accounts = await getAccountsByUser(auth.currentUser.uid);
         newResults.push({
           test: "Accès Firestore",
           status: "success",
           message: "Connexion Firestore réussie",
-          details: `${snapshot.docs.length} comptes email trouvés`
+          details: `${accounts.length} compte(s) email`,
         });
-
-        // Vérifier les comptes corrompus
-        const corrupted = snapshot.docs.filter(doc => {
-          const data = doc.data();
-          return data.smtpServer?.includes("ionos.smtp.fr") ||
-            data.imapServer?.includes("ionos.imap.fr");
-        });
-
-        if (corrupted.length > 0) {
+        for (const account of accounts) {
+          const last = account.lastSyncAt;
           newResults.push({
-            test: "Configuration email",
-            status: "warning",
-            message: `${corrupted.length} compte(s) avec serveurs incorrects`,
-            details: "Serveurs Ionos incorrects détectés (ionos.smtp.fr au lieu de smtp.ionos.com)"
-          });
-          setCorruptedAccounts(corrupted.map(doc => ({ id: doc.id, ...doc.data() })));
-        } else {
-          newResults.push({
-            test: "Configuration email",
-            status: "success",
-            message: "Configurations email correctes"
+            test: `Compte ${account.email}`,
+            status: last ? "success" : "warning",
+            message: last
+              ? `Dernière synchronisation : ${last.toLocaleString("fr-FR")}`
+              : "Jamais synchronisé : testez la connexion depuis la page Comptes",
           });
         }
-
       } catch (error) {
         newResults.push({
           test: "Accès Firestore",
@@ -137,55 +114,8 @@ export default function DiagnosticPage() {
       }
     }
 
-    // Test 4: Clé de chiffrement
-    try {
-      const encryptionKey = process.env.NEXT_PUBLIC_ENCRYPTION_KEY;
-      if (encryptionKey) {
-        if (encryptionKey.length >= 16) {
-          newResults.push({
-            test: "Clé de chiffrement",
-            status: "success",
-            message: "Clé de chiffrement présente et valide"
-          });
-        } else {
-          newResults.push({
-            test: "Clé de chiffrement",
-            status: "warning",
-            message: "Clé de chiffrement trop courte",
-            details: "Minimum 16 caractères recommandés"
-          });
-        }
-      } else {
-        newResults.push({
-          test: "Clé de chiffrement",
-          status: "error",
-          message: "Clé de chiffrement manquante"
-        });
-      }
-    } catch {
-      newResults.push({
-        test: "Clé de chiffrement",
-        status: "error",
-        message: "Erreur lors de la vérification de la clé"
-      });
-    }
-
     setResults(newResults);
     setIsRunning(false);
-  };
-
-  const fixCorruptedAccounts = async () => {
-    for (const account of corruptedAccounts) {
-      try {
-        await deleteDoc(doc(db, "emailAccounts", account.id));
-        console.log(`Compte corrompu supprimé: ${account.id}`);
-      } catch (error) {
-        console.error(`Erreur lors de la suppression du compte ${account.id}:`, error);
-      }
-    }
-    setCorruptedAccounts([]);
-    // Relancer le diagnostic
-    await runDiagnostics();
   };
 
   const getStatusIcon = (status: string) => {
@@ -206,9 +136,14 @@ export default function DiagnosticPage() {
     }
   };
 
-  useEffect(() => {
-    runDiagnostics();
-  }, []);
+  useEffect(
+    () =>
+      auth.onAuthStateChanged((user) => {
+        if (user) runDiagnostics();
+        else router.push("/login");
+      }),
+    [router]
+  );
 
   return (
     <div className={`p-6 min-h-screen ${isDarkMode ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-900"}`}>
@@ -254,33 +189,13 @@ export default function DiagnosticPage() {
           ))}
         </div>
 
-        {corruptedAccounts.length > 0 && (
-          <div className={`mt-6 p-4 rounded-lg border ${isDarkMode ? "bg-yellow-900 border-yellow-700" : "bg-yellow-50 border-yellow-200"
-            }`}>
-            <h3 className="font-medium text-yellow-800 dark:text-yellow-200 mb-3">
-              Comptes email corrompus détectés
-            </h3>
-            <p className={`text-sm mb-4 ${isDarkMode ? "text-yellow-300" : "text-yellow-700"
-              }`}>
-              {corruptedAccounts.length} compte(s) utilisent des serveurs Ionos incorrects.
-              Vous devez les supprimer et les reconfigurer avec les bons serveurs.
-            </p>
-            <button
-              onClick={fixCorruptedAccounts}
-              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium"
-            >
-              Supprimer les comptes corrompus
-            </button>
-          </div>
-        )}
-
         <div className={`mt-8 p-4 rounded-lg ${isDarkMode ? "bg-gray-800" : "bg-blue-50"
           }`}>
           <h3 className="font-medium mb-2">Aide</h3>
           <ul className={`text-sm space-y-1 ${isDarkMode ? "text-gray-300" : "text-gray-700"
             }`}>
             <li>• Si vous avez des erreurs d&apos;authentification, consultez FIREBASE_SETUP.md</li>
-            <li>• Pour les problèmes de serveur email, utilisez les configurations prédéfinies</li>
+            <li>• Pour les problèmes de serveur email, utilisez « Tester la connexion » sur la page Comptes</li>
             <li>• Les erreurs 16 UNAUTHENTICATED indiquent un problème de configuration Firebase Admin</li>
           </ul>
         </div>

@@ -1,11 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Paperclip,
   RefreshCw,
   Inbox,
-  MoreHorizontal,
   Check,
   List,
   PanelRight,
@@ -27,11 +26,13 @@ import { format, isToday, formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { readStyle } from "./readStyle";
 import type { MailMessage } from "@/types/mail";
 import MailActionBar from "./MailActionBar";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
+import { buildReply, type ReplyMode } from "@/lib/mail/compose";
 import { downloadEml, printMessage } from "@/lib/mail/messageExport";
 
 function formatDate(date: Date): string {
@@ -39,22 +40,21 @@ function formatDate(date: Date): string {
   return format(date, "d MMM", { locale: fr });
 }
 
-function addressLabel(addr: { email: string; name?: string }): string {
-  return addr.name ? `${addr.name} <${addr.email}>` : addr.email;
-}
-
 export default function MailMessageList() {
   const { isDarkMode } = useTheme();
   const {
     messages,
     messagesLoading,
+    hasMoreMessages,
+    loadMoreMessages,
+    accounts,
     selectedMessage,
     openMessage,
-    toggleStar,
+    setStarred,
     folders,
     selectedFolderId,
     syncing,
-    syncActiveAccount,
+    syncAccounts,
     activeAccount,
     archiveMessage,
     trashMessage,
@@ -70,7 +70,11 @@ export default function MailMessageList() {
   } = useMail();
 
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [loadingMore, setLoadingMore] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+
+  // Une sélection ne doit pas survivre au changement de dossier.
+  useEffect(() => setChecked(new Set()), [selectedFolderId]);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sourceMsg, setSourceMsg] = useState<MailMessage | null>(null);
@@ -106,9 +110,9 @@ export default function MailMessageList() {
     return [];
   }, [checked, messages, selectedMessage]);
 
-  const runOnTargets = async (fn: (m: MailMessage) => Promise<void> | void) => {
-    for (const m of targets) await fn(m);
+  const runOnTargets = async (fn: (list: MailMessage[]) => Promise<void>) => {
     setChecked(new Set());
+    await fn(targets);
   };
 
   // Cible UNIQUE = exactement une cible (un seul coché, ou le message ouvert
@@ -119,31 +123,11 @@ export default function MailMessageList() {
   const multiHint = "Sélectionnez ou ouvrez un message";
   const monoHint = "Sélectionnez ou ouvrez un seul message";
 
-  const buildReply = (mode: "reply" | "replyAll" | "forward") => {
-    if (!single) return;
-    const m = single;
-    const quoted = `\n\n------ ${
-      mode === "forward" ? "Message transféré" : "Message original"
-    } ------\nDe: ${addressLabel(m.from)}\nDate: ${format(
-      m.timestamp,
-      "d MMMM yyyy 'à' HH:mm",
-      { locale: fr }
-    )}\nObjet: ${m.subject}\n\n${m.contentText || ""}`;
+  const toggleStars = (list: MailMessage[]) =>
+    setStarred(list, !list.every((m) => m.starred));
 
-    let to = "";
-    if (mode === "reply") to = m.from.email;
-    if (mode === "replyAll") {
-      const all = [m.from, ...(m.to ?? []), ...(m.cc ?? [])]
-        .map((a) => a.email)
-        .filter((e) => e && e !== activeAccount?.email);
-      to = Array.from(new Set(all)).join(", ");
-    }
-    openCompose({
-      accountId: activeAccount?.id,
-      to,
-      subject: `${mode === "forward" ? "Tr" : "Re"}: ${m.subject}`,
-      body: quoted,
-    });
+  const reply = (mode: ReplyMode) => {
+    if (single) openCompose(buildReply(single, mode, accounts.map((a) => a.email)));
   };
 
   const handleDragStart = (e: React.DragEvent, message: MailMessage) => {
@@ -153,6 +137,15 @@ export default function MailMessageList() {
   const lastSync = activeAccount?.lastSyncAt
     ? formatDistanceToNow(activeAccount.lastSyncAt, { locale: fr, addSuffix: true })
     : null;
+
+  /** Dans Envoyés et Brouillons, c'est le destinataire qui est utile. */
+  const senderLabel = (m: MailMessage) => {
+    const outgoing =
+      currentFolder?.folderType === "sent" || currentFolder?.folderType === "drafts";
+    const who = outgoing ? m.to[0] : m.from;
+    const label = who?.name || who?.email || (outgoing ? "(sans destinataire)" : "(inconnu)");
+    return outgoing ? `À : ${label}` : label;
+  };
 
   const moveTargets = folders.filter((f) => f.id !== selectedFolderId);
 
@@ -174,13 +167,13 @@ export default function MailMessageList() {
               "Assistant IA disponible à l'ouverture d'un message (Traduire) et dans la rédaction (Corriger/Reformuler/Traduire)"
             )
           }
-          onDelete={() => runOnTargets((m) => trashMessage(m))}
-          onArchive={() => runOnTargets((m) => archiveMessage(m))}
-          onSpam={() => runOnTargets((m) => spamMessage(m))}
-          onReply={() => buildReply("reply")}
-          onReplyAll={() => buildReply("replyAll")}
-          onForward={() => buildReply("forward")}
-          onFlag={() => runOnTargets((m) => toggleStar(m))}
+          onDelete={() => runOnTargets(trashMessage)}
+          onArchive={() => runOnTargets(archiveMessage)}
+          onSpam={() => runOnTargets(spamMessage)}
+          onReply={() => reply("reply")}
+          onReplyAll={() => reply("replyAll")}
+          onForward={() => reply("forward")}
+          onFlag={() => runOnTargets(toggleStars)}
           onMove={() => setMoveOpen((v) => !v)}
           onMore={(e) => {
             moreAnchorRef.current = e.currentTarget;
@@ -209,13 +202,12 @@ export default function MailMessageList() {
                   key={f.id}
                   type="button"
                   onClick={async () => {
+                    setMoveOpen(false);
                     if (targets.length === 0) {
                       showToast("Sélectionnez un message", "error");
                     } else {
-                      await runOnTargets((m) => moveToFolder(m, f.id));
-                      showToast(`Déplacé vers ${f.name}`);
+                      await runOnTargets((list) => moveToFolder(list, f.id));
                     }
-                    setMoveOpen(false);
                   }}
                   className={`w-full text-left px-3 py-2 text-sm ${
                     isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-100"
@@ -239,7 +231,10 @@ export default function MailMessageList() {
           <h2 className="font-semibold text-lg truncate leading-tight">
             {currentFolder?.name ?? "Messages"}
           </h2>
-          <p className="text-xs opacity-60">{messages.length} message(s)</p>
+          <p className="text-xs opacity-60">
+            {messages.length}
+            {hasMoreMessages ? "+" : ""} message(s)
+          </p>
         </div>
         <div className="flex items-center gap-1">
           {/* Sélecteur de disposition */}
@@ -301,15 +296,6 @@ export default function MailMessageList() {
               </>
             )}
           </div>
-          <button
-            type="button"
-            title="Options du dossier"
-            className={`p-2 rounded-lg ${
-              isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100"
-            }`}
-          >
-            <MoreHorizontal size={18} />
-          </button>
         </div>
       </div>
 
@@ -382,7 +368,7 @@ export default function MailMessageList() {
                       className={`w-4 h-4 rounded border flex items-center justify-center transition-opacity ${
                         isChecked
                           ? "bg-blue-600 border-blue-600 text-white opacity-100"
-                          : `opacity-0 group-hover:opacity-100 ${
+                          : `opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60 ${
                               isDarkMode ? "border-gray-600" : "border-gray-300"
                             }`
                       }`}
@@ -395,12 +381,14 @@ export default function MailMessageList() {
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`truncate text-sm ${
-                          message.read ? "" : "font-semibold"
+                          readStyle(message.read, isDarkMode)
                         }`}
                       >
-                        {message.from.name || message.from.email || "(inconnu)"}
+                        {senderLabel(message)}
                       </span>
-                      <span className="flex-shrink-0 text-xs opacity-60">
+                      <span
+                        className={`flex-shrink-0 text-xs ${readStyle(message.read, isDarkMode)}`}
+                      >
                         {formatDate(message.timestamp)}
                       </span>
                     </div>
@@ -410,7 +398,7 @@ export default function MailMessageList() {
                       )}
                       <span
                         className={`truncate text-sm ${
-                          message.read ? "opacity-80" : "font-medium"
+                          readStyle(message.read, isDarkMode)
                         }`}
                       >
                         {message.subject || "(sans objet)"}
@@ -451,7 +439,7 @@ export default function MailMessageList() {
                         return (
                           <>
                             {quick(
-                              () => toggleStar(message),
+                              () => setStarred(message, !message.starred),
                               message.starred
                                 ? "Retirer des favoris"
                                 : "Ajouter aux favoris",
@@ -494,12 +482,28 @@ export default function MailMessageList() {
                     </div>
                     {/* Pastille non-lu (masquée au survol pour laisser place aux actions) */}
                     {!message.read && (
-                      <span className="group-hover:hidden group-focus-within:hidden ml-1 w-2 h-2 rounded-full bg-blue-500" />
+                      <span className="group-hover:hidden group-focus-within:hidden ml-1 w-2.5 h-2.5 rounded-full bg-blue-600" />
                     )}
                   </div>
                 </li>
               );
             })}
+            {hasMoreMessages && (
+              <li className="p-3 text-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={async () => {
+                    setLoadingMore(true);
+                    await loadMoreMessages();
+                    setLoadingMore(false);
+                  }}
+                  className="text-sm text-blue-500 hover:underline disabled:opacity-50"
+                >
+                  {loadingMore ? "Chargement…" : "Charger plus de messages"}
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </div>
@@ -512,7 +516,7 @@ export default function MailMessageList() {
       >
         <button
           type="button"
-          onClick={syncActiveAccount}
+          onClick={syncAccounts}
           disabled={syncing}
           className="flex items-center gap-1.5 hover:underline"
         >
@@ -541,7 +545,7 @@ export default function MailMessageList() {
           title={targets.length === 0 ? multiHint : undefined}
           icon={<MailOpen size={16} />}
           onClick={() => {
-            runOnTargets((m) => markRead(m, true));
+            runOnTargets((list) => markRead(list, true));
             setMoreOpen(false);
           }}
         >
@@ -552,7 +556,7 @@ export default function MailMessageList() {
           title={targets.length === 0 ? multiHint : undefined}
           icon={<Mail size={16} />}
           onClick={() => {
-            runOnTargets((m) => markRead(m, false));
+            runOnTargets((list) => markRead(list, false));
             setMoreOpen(false);
           }}
         >
@@ -563,7 +567,7 @@ export default function MailMessageList() {
           title={targets.length === 0 ? multiHint : undefined}
           icon={<Star size={16} />}
           onClick={() => {
-            runOnTargets((m) => toggleStar(m));
+            runOnTargets(toggleStars);
             setMoreOpen(false);
           }}
         >
@@ -599,7 +603,9 @@ export default function MailMessageList() {
           title={!single ? monoHint : undefined}
           icon={<FileDown size={16} />}
           onClick={() => {
-            if (single) downloadEml(single);
+            if (single) {
+              downloadEml(single).catch((e: Error) => showToast(e.message, "error"));
+            }
             setMoreOpen(false);
           }}
         >

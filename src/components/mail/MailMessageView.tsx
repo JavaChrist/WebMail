@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Star,
   Archive,
   Trash2,
   ShieldAlert,
   Reply,
+  ReplyAll,
   Forward,
   Mail,
   MailOpen,
@@ -28,16 +29,16 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
-import { auth } from "@/config/firebase";
-import type { MailAttachment, MailMessage } from "@/types/mail";
+import type { MailAttachment } from "@/types/mail";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
+import MailBody from "./MailBody";
+import { apiFetch, apiJson } from "@/lib/mail/apiClient";
+import { addressLabel, buildReply, type ReplyMode } from "@/lib/mail/compose";
+import { saveBlob } from "@/lib/download";
 import { downloadEml, printMessage } from "@/lib/mail/messageExport";
-
-function addressLabel(addr: { email: string; name?: string }): string {
-  return addr.name ? `${addr.name} <${addr.email}>` : addr.email;
-}
+import { htmlToPlainText, isPreviewable } from "@/lib/mail/text";
 
 function formatBytes(bytes?: number): string {
   if (typeof bytes !== "number") return "";
@@ -46,56 +47,33 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 }
 
-function canPreview(contentType?: string): boolean {
-  if (!contentType) return false;
-  return contentType.startsWith("image/") || contentType === "application/pdf";
-}
-
-function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(div|p|li|h[1-6])>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
 export default function MailMessageView() {
   const { isDarkMode } = useTheme();
   const {
     selectedMessage,
-    toggleStar,
+    setStarred,
     archiveMessage,
     trashMessage,
     spamMessage,
     openCompose,
-    activeAccount,
+    accounts,
     closeMessage,
     viewMode,
     searchActive,
     showToast,
     markRead,
     moveToFolder,
-    folders,
+    folderMap,
     blockSender,
   } = useMail();
 
-  const [loadingAtt, setLoadingAtt] = useState<Set<number>>(new Set());
+  const [loadingAtt, setLoadingAtt] = useState<Set<string>>(new Set());
   const [translating, setTranslating] = useState(false);
-  const [translation, setTranslation] = useState<string | null>(null);
+  const [translated, setTranslated] = useState<{ id: string; text: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const moreAnchorRef = useRef<HTMLButtonElement | null>(null);
-
-  // Réinitialise la traduction quand on change de message.
-  useEffect(() => {
-    setTranslation(null);
-  }, [selectedMessage?.id]);
 
   if (!selectedMessage) {
     return (
@@ -111,66 +89,49 @@ export default function MailMessageView() {
   }
 
   const message = selectedMessage;
+  // Une traduction arrivée après un changement de message ne s'affiche pas.
+  const translation = translated?.id === message.id ? translated.text : null;
 
-  const buildReply = (forward: boolean) => {
-    const quoted = `\n\n------ ${
-      forward ? "Message transféré" : "Message original"
-    } ------\nDe: ${addressLabel(message.from)}\nDate: ${format(
-      message.timestamp,
-      "d MMMM yyyy 'à' HH:mm",
-      { locale: fr }
-    )}\nObjet: ${message.subject}\n\n${message.contentText || ""}`;
-    openCompose({
-      accountId: activeAccount?.id,
-      to: forward ? "" : message.from.email,
-      subject: `${forward ? "Tr" : "Re"}: ${message.subject}`,
-      body: quoted,
-    });
-  };
+  // Les images intégrées au corps ne sont pas des pièces jointes ; on garde leur
+  // rang d'origine, qui identifie le fichier côté serveur.
+  const files = (message.attachments ?? [])
+    .map((att, i) => ({ att, i }))
+    .filter(({ att }) => !att.inline);
+  const moveTargets = Object.values(folderMap).filter(
+    (f) => f.accountId === message.accountId && f.id !== message.primaryFolderId
+  );
+
+  const reply = (mode: ReplyMode) =>
+    openCompose(buildReply(message, mode, accounts.map((a) => a.email)));
 
   const handleAttachment = async (
     att: MailAttachment,
     index: number,
     mode: "download" | "open"
   ) => {
-    if (!auth.currentUser) {
-      showToast("Vous devez être connecté", "error");
-      return;
-    }
-    setLoadingAtt((prev) => new Set(prev).add(index));
+    const key = `${message.id}:${index}`;
+    // L'onglet doit être ouvert pendant le clic : après l'attente réseau, le
+    // navigateur le bloquerait.
+    const tab = mode === "open" ? window.open("", "_blank") : null;
+    setLoadingAtt((prev) => new Set(prev).add(key));
     try {
-      const token = await auth.currentUser.getIdToken();
       const params = new URLSearchParams({
-        accountId: message.accountId,
         messageId: message.id,
         index: String(att.index ?? index),
         disposition: mode === "open" ? "inline" : "attachment",
       });
-      if (att.filename) params.set("filename", att.filename);
-
-      const res = await fetch(`/api/mail/attachment?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Pièce jointe introuvable");
-      }
-
+      const res = await apiFetch(`/api/mail/attachment?${params}`);
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      if (mode === "open") {
-        window.open(url, "_blank", "noopener,noreferrer");
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (tab && isPreviewable(blob.type)) {
+        const url = URL.createObjectURL(blob);
+        tab.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
       } else {
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = att.filename || "piece-jointe";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
+        tab?.close();
+        saveBlob(blob, att.filename || "piece-jointe");
       }
     } catch (error) {
+      tab?.close();
       showToast(
         error instanceof Error ? error.message : "Erreur de téléchargement",
         "error"
@@ -178,17 +139,13 @@ export default function MailMessageView() {
     } finally {
       setLoadingAtt((prev) => {
         const next = new Set(prev);
-        next.delete(index);
+        next.delete(key);
         return next;
       });
     }
   };
 
   const handleTranslate = async () => {
-    if (!auth.currentUser) {
-      showToast("Vous devez être connecté", "error");
-      return;
-    }
     const text =
       message.contentText && message.contentText.trim()
         ? message.contentText
@@ -199,25 +156,12 @@ export default function MailMessageView() {
     }
     setTranslating(true);
     try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch("/api/mail/ai", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          text,
-          action: "translate",
-          targetLang: "français",
-        }),
+      const { result } = await apiJson<{ result: string }>("/api/mail/ai", {
+        text,
+        action: "translate",
+        targetLang: "français",
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Erreur de traduction");
-      }
-      const data = await res.json();
-      setTranslation(data.result as string);
+      setTranslated({ id: message.id, text: result });
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Erreur de traduction",
@@ -253,7 +197,7 @@ export default function MailMessageView() {
       }`}
     >
       <div
-        className={`flex items-center gap-1 px-4 h-14 border-b flex-shrink-0 ${
+        className={`flex items-center gap-1 px-2 sm:px-4 h-14 border-b overflow-x-auto flex-shrink-0 ${
           isDarkMode ? "border-gray-800" : "border-gray-200"
         }`}
       >
@@ -264,7 +208,7 @@ export default function MailMessageView() {
           viewMode === "list" || searchActive ? "" : "lg:hidden"
         )}
         {actionBtn(
-          () => toggleStar(message),
+          () => setStarred(message, !message.starred),
           message.starred ? "Retirer des favoris" : "Ajouter aux favoris",
           <Star
             size={18}
@@ -290,8 +234,9 @@ export default function MailMessageView() {
           )
         )}
         <div className="flex-1" />
-        {actionBtn(() => buildReply(false), "Répondre", <Reply size={18} />)}
-        {actionBtn(() => buildReply(true), "Transférer", <Forward size={18} />)}
+        {actionBtn(() => reply("reply"), "Répondre", <Reply size={18} />)}
+        {actionBtn(() => reply("replyAll"), "Répondre à tous", <ReplyAll size={18} />)}
+        {actionBtn(() => reply("forward"), "Transférer", <Forward size={18} />)}
         <button
           ref={moreAnchorRef}
           type="button"
@@ -334,19 +279,19 @@ export default function MailMessageView() {
           </div>
         </div>
 
-        {message.attachments && message.attachments.length > 0 && (
+        {files.length > 0 && (
           <div
             className={`px-6 py-3 border-b ${
               isDarkMode ? "border-gray-800" : "border-gray-200"
             }`}
           >
             <div className="text-xs font-medium opacity-60 mb-2">
-              {message.attachments.length} pièce(s) jointe(s)
+              {files.length} pièce(s) jointe(s)
             </div>
             <div className="flex flex-wrap gap-2">
-              {message.attachments.map((att, i) => {
-                const loading = loadingAtt.has(i);
-                const previewable = canPreview(att.contentType);
+              {files.map(({ att, i }) => {
+                const loading = loadingAtt.has(`${message.id}:${i}`);
+                const previewable = isPreviewable(att.contentType);
                 return (
                   <div
                     key={i}
@@ -421,7 +366,7 @@ export default function MailMessageView() {
               </div>
               <button
                 type="button"
-                onClick={() => setTranslation(null)}
+                onClick={() => setTranslated(null)}
                 title="Masquer la traduction (voir l'original)"
                 className={`p-1 rounded ${
                   isDarkMode ? "hover:bg-gray-700" : "hover:bg-gray-200"
@@ -435,16 +380,7 @@ export default function MailMessageView() {
         )}
 
         <div className="px-6 py-5">
-          {message.contentHtml ? (
-            <div
-              className={`prose max-w-none ${isDarkMode ? "prose-invert" : ""}`}
-              dangerouslySetInnerHTML={{ __html: message.contentHtml }}
-            />
-          ) : (
-            <pre className="whitespace-pre-wrap font-sans text-sm">
-              {message.contentText || "(message vide)"}
-            </pre>
-          )}
+          <MailBody key={message.id} message={message} />
         </div>
       </div>
 
@@ -466,16 +402,13 @@ export default function MailMessageView() {
 
         <MenuSeparator />
         <MenuLabel>Déplacer vers…</MenuLabel>
-        {folders
-          .filter((f) => f.id !== message.primaryFolderId)
-          .map((f) => (
+        {moveTargets.map((f) => (
             <MenuItem
               key={f.id}
               icon={<FolderInput size={16} />}
               onClick={() => {
                 setMoreOpen(false);
                 moveToFolder(message, f.id);
-                showToast(`Déplacé vers ${f.name}`);
               }}
             >
               {f.name}
@@ -495,7 +428,7 @@ export default function MailMessageView() {
         <MenuItem
           icon={<FileDown size={16} />}
           onClick={() => {
-            downloadEml(message);
+            downloadEml(message).catch((e: Error) => showToast(e.message, "error"));
             setMoreOpen(false);
           }}
         >

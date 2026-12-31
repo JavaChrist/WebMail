@@ -80,11 +80,30 @@ export const IMAP_FOLDER_MAP: Record<string, Exclude<FolderType, "custom">> = {
   corbeille: "trash",
   deleted: "trash",
   "deleted items": "trash",
+  "deleted messages": "trash",
+  "éléments supprimés": "trash",
+  papierkorb: "trash",
+  "sent messages": "sent",
+  "messages envoyés": "sent",
+  "gesendete objekte": "sent",
+  "junk email": "spam",
+  "courrier indésirable": "spam",
+  indésirables: "spam",
+  "entwürfe": "drafts",
 };
 
 export function resolveFolderTypeFromImap(
   imapName: string
 ): Exclude<FolderType, "custom"> | null {
-  const normalized = imapName.trim().toLowerCase();
+  const normalized = imapName.normalize("NFC").trim().toLowerCase();
   return IMAP_FOLDER_MAP[normalized] ?? null;
 }
+
+/**
+ * Taille cumulée des pièces jointes à l'envoi. Vercel refuse les requêtes de
+ * plus de 4,5 Mo et le base64 ajoute un tiers : 3 Mo est la limite réelle.
+ * À augmenter si l'hébergement accepte des requêtes plus grandes (cf. README).
+ */
+export const MAX_ATTACHMENTS_MB =
+  Number(process.env.NEXT_PUBLIC_MAX_ATTACHMENTS_MB) || 3;
+export const MAX_ATTACHMENTS_BYTES = MAX_ATTACHMENTS_MB * 1024 * 1024;

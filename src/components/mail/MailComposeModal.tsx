@@ -13,26 +13,24 @@ import {
   Link2,
   Trash2,
   FileText,
+  Forward,
   Sparkles,
   Loader2,
   Check,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
-import { auth } from "@/config/firebase";
 import { useMail } from "@/context/MailContext";
+import type { ComposeDraft } from "@/types/mail";
+import { apiJson } from "@/lib/mail/apiClient";
+import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
+import { sanitizeForEditor } from "@/lib/mail/mailHtml";
+import {
+  htmlToPlainText,
+  isValidEmail,
+  parseAddressList,
+  plainTextToHtml,
+} from "@/lib/mail/text";
 
-const MAX_ATTACHMENTS_BYTES = 20 * 1024 * 1024;
-
-function textToHtml(value: string): string {
-  if (!value) return "";
-  // Corps déjà HTML (réponses converties) ? on le garde tel quel s'il contient des balises.
-  if (/<[a-z][\s\S]*>/i.test(value)) return value;
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\n/g, "<br>");
-}
 
 function stripSignature(html: string): string {
   return html.replace(
@@ -44,7 +42,7 @@ function stripSignature(html: string): string {
 function applySignature(html: string, signature: string): string {
   const base = stripSignature(html ?? "");
   if (!signature) return base;
-  return `${base}<br data-mail-sig-sep="1"><br data-mail-sig-sep="1"><div data-mail-sig="1">${signature}</div>`;
+  return `${base}<br data-mail-sig-sep="1"><br data-mail-sig-sep="1"><div data-mail-sig="1">${sanitizeForEditor(signature)}</div>`;
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -65,23 +63,14 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 }
 
-function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(div|p|li|h[1-6])>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+/** Contenu saisi, hors signature et expéditeur : sert à savoir s'il a changé. */
+function fingerprint(d: ComposeDraft): string {
+  return JSON.stringify([d.to, d.cc, d.bcc, d.subject, stripSignature(d.body)]);
 }
 
 export default function MailComposeModal() {
   const { isDarkMode } = useTheme();
   const {
-    isComposeOpen,
     composeDraft,
     updateDraft,
     closeCompose,
@@ -104,6 +93,7 @@ export default function MailComposeModal() {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const initedRef = useRef(false);
+  const initialRef = useRef("");
   const prevAccountRef = useRef<string | null>(null);
   const [editorReady, setEditorReady] = useState(false);
 
@@ -119,7 +109,7 @@ export default function MailComposeModal() {
   // monté ET que les comptes (donc la signature) soient chargés avant d'initialiser
   // (l'effet est re-déclenché via `editorReady` et `accounts`).
   useEffect(() => {
-    if (!isComposeOpen || !composeDraft) {
+    if (!composeDraft) {
       initedRef.current = false;
       prevAccountRef.current = null;
       return;
@@ -133,20 +123,22 @@ export default function MailComposeModal() {
       if (accounts.length === 0) return; // attendre la signature du compte
       initedRef.current = true;
       prevAccountRef.current = acc;
-      const html = applySignature(textToHtml(composeDraft.body), signature);
-      el.innerHTML = html;
-      if (html !== composeDraft.body) updateDraft({ body: html });
+      el.innerHTML = applySignature(sanitizeForEditor(composeDraft.body), signature);
+      const body = el.innerHTML;
+      initialRef.current = fingerprint({ ...composeDraft, body });
+      setShowCc(!!composeDraft.cc);
+      setShowBcc(!!composeDraft.bcc);
+      updateDraft({ body });
       return;
     }
     if (prevAccountRef.current !== acc) {
       prevAccountRef.current = acc;
-      const html = applySignature(el.innerHTML, signature);
-      el.innerHTML = html;
-      updateDraft({ body: html });
+      el.innerHTML = applySignature(el.innerHTML, signature);
+      updateDraft({ body: el.innerHTML });
     }
-  }, [isComposeOpen, composeDraft, accounts, editorReady, updateDraft]);
+  }, [composeDraft, accounts, editorReady, updateDraft]);
 
-  if (!isComposeOpen || !composeDraft) return null;
+  if (!composeDraft) return null;
 
   const inputClass = `w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
     isDarkMode
@@ -160,11 +152,43 @@ export default function MailComposeModal() {
     if (editorRef.current) updateDraft({ body: editorRef.current.innerHTML });
   };
 
-  const handleClose = () => {
+  const isDirty =
+    files.length > 0 || fingerprint(composeDraft) !== initialRef.current;
+
+  const reset = () => {
     setFiles([]);
-    setShowCc(false);
-    setShowBcc(false);
+    setAiResult(null);
     closeCompose();
+  };
+
+  /** Enregistre un brouillon. Les fichiers joints ne peuvent pas l'être. */
+  const storeDraft = async () => {
+    if (
+      files.length > 0 &&
+      !window.confirm(
+        "Les fichiers joints ne sont pas conservés dans les brouillons : il faudra les ajouter de nouveau. Enregistrer sans eux ?"
+      )
+    ) {
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      if (await saveDraft()) reset();
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  /** Fermer (croix, Échap, clic à côté) ne perd jamais un texte commencé. */
+  const handleClose = () => {
+    if (sending || savingDraft) return;
+    if (isDirty) storeDraft();
+    else reset();
+  };
+
+  const handleDiscard = () => {
+    if (isDirty && !window.confirm("Abandonner ce message sans l'enregistrer ?")) return;
+    reset();
   };
 
   const addFiles = (list: FileList | null) => {
@@ -176,23 +200,31 @@ export default function MailComposeModal() {
     setFiles((prev) => prev.filter((_, i) => i !== index));
 
   const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+  const tooLarge = totalSize > MAX_ATTACHMENTS_BYTES;
+  const forwarded = composeDraft.forwardAttachments ?? [];
 
   const handleSend = async () => {
-    if (!composeDraft.to.trim()) {
+    const recipients = [composeDraft.to, composeDraft.cc, composeDraft.bcc].flatMap(
+      parseAddressList
+    );
+    if (!recipients.length) {
       showToast("Veuillez renseigner au moins un destinataire", "error");
       return;
     }
-    if (!auth.currentUser) {
-      showToast("Vous devez être connecté", "error");
+    const wrong = recipients.find((r) => !isValidEmail(r.email));
+    if (wrong) {
+      showToast(`Adresse invalide : ${wrong.email}`, "error");
       return;
     }
-    if (totalSize > MAX_ATTACHMENTS_BYTES) {
-      showToast("Pièces jointes trop volumineuses (max 20 Mo)", "error");
+    if (tooLarge) {
+      showToast(
+        `Pièces jointes trop volumineuses (${MAX_ATTACHMENTS_MB} Mo maximum au total)`,
+        "error"
+      );
       return;
     }
     setSending(true);
     try {
-      const token = await auth.currentUser.getIdToken();
       const attachments = await Promise.all(
         files.map(async (f) => ({
           filename: f.name,
@@ -201,31 +233,22 @@ export default function MailComposeModal() {
         }))
       );
 
-      const res = await fetch("/api/mail/send", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          accountId: composeDraft.accountId,
-          to: composeDraft.to,
-          cc: composeDraft.cc,
-          bcc: composeDraft.bcc,
-          subject: composeDraft.subject,
-          content: composeDraft.body,
-          attachments,
-        }),
+      await apiJson("/api/mail/send", {
+        accountId: composeDraft.accountId,
+        to: composeDraft.to,
+        cc: composeDraft.cc,
+        bcc: composeDraft.bcc,
+        subject: composeDraft.subject,
+        content: composeDraft.body,
+        replyToMessageId: composeDraft.replyToMessageId,
+        forwardMessageId: composeDraft.forwardMessageId,
+        attachments,
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Erreur lors de l'envoi");
-      }
+      reset();
+      showToast("Message envoyé");
       if (composeDraft.draftMessageId) {
         await discardDraft(composeDraft.draftMessageId);
       }
-      showToast("Message envoyé avec succès");
-      handleClose();
       reloadMessages();
     } catch (error) {
       showToast(
@@ -240,7 +263,7 @@ export default function MailComposeModal() {
   const runAiAction = async (action: "translate" | "correct" | "rephrase") => {
     setAiMenuOpen(false);
     const el = editorRef.current;
-    if (!el || !auth.currentUser) return;
+    if (!el) return;
     const userHtml = stripSignature(el.innerHTML);
     const text = htmlToPlainText(userHtml);
     if (!text) {
@@ -250,21 +273,12 @@ export default function MailComposeModal() {
     setAiLoading(true);
     setAiResult(null);
     try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch("/api/mail/ai", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ text, action, targetLang: "français" }),
+      const { result } = await apiJson<{ result: string }>("/api/mail/ai", {
+        text,
+        action,
+        targetLang: "français",
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Erreur de l'assistant IA");
-      }
-      const data = await res.json();
-      setAiResult(data.result as string);
+      setAiResult(result);
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Erreur de l'assistant IA",
@@ -281,27 +295,9 @@ export default function MailComposeModal() {
     const full = el.innerHTML;
     const userHtml = stripSignature(full);
     const sigHtml = full.slice(userHtml.length);
-    const newFull = textToHtml(aiResult) + sigHtml;
-    el.innerHTML = newFull;
-    updateDraft({ body: newFull });
+    el.innerHTML = plainTextToHtml(aiResult) + sigHtml;
+    updateDraft({ body: el.innerHTML });
     setAiResult(null);
-  };
-
-  const handleSaveDraft = async () => {
-    setSavingDraft(true);
-    try {
-      const meta = files.map((f) => ({
-        filename: f.name,
-        contentType: f.type || "application/octet-stream",
-        size: f.size,
-      }));
-      await saveDraft(meta);
-      setFiles([]);
-      setShowCc(false);
-      setShowBcc(false);
-    } finally {
-      setSavingDraft(false);
-    }
   };
 
   const toolbarBtn = `p-1.5 rounded ${
@@ -309,7 +305,7 @@ export default function MailComposeModal() {
   }`;
 
   return (
-    <Dialog open={isComposeOpen} onClose={handleClose} className="relative z-[100]">
+    <Dialog open onClose={handleClose} className="relative z-[100]">
       <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
       <div className="fixed inset-0 flex items-center justify-center p-4 max-sm:p-0">
         <Dialog.Panel
@@ -387,7 +383,7 @@ export default function MailComposeModal() {
                 <label className="w-12 text-sm opacity-60">Cc</label>
                 <input
                   type="text"
-                  value={composeDraft.cc ?? ""}
+                  value={composeDraft.cc}
                   onChange={(e) => updateDraft({ cc: e.target.value })}
                   spellCheck={false}
                   className={inputClass}
@@ -400,7 +396,7 @@ export default function MailComposeModal() {
                 <label className="w-12 text-sm opacity-60">Cci</label>
                 <input
                   type="text"
-                  value={composeDraft.bcc ?? ""}
+                  value={composeDraft.bcc}
                   onChange={(e) => updateDraft({ bcc: e.target.value })}
                   spellCheck={false}
                   className={inputClass}
@@ -626,6 +622,33 @@ export default function MailComposeModal() {
                 Joindre un fichier
               </button>
 
+              {forwarded.length > 0 && (
+                <div
+                  className={`mt-2 flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm ${
+                    isDarkMode ? "bg-gray-800" : "bg-gray-100"
+                  }`}
+                >
+                  <Forward size={14} className="opacity-60 flex-shrink-0" />
+                  <span className="truncate flex-1">
+                    Du message d&apos;origine :{" "}
+                    {forwarded.map((a) => a.filename).join(", ")}
+                  </span>
+                  <button
+                    type="button"
+                    title="Retirer"
+                    onClick={() =>
+                      updateDraft({
+                        forwardMessageId: undefined,
+                        forwardAttachments: undefined,
+                      })
+                    }
+                    className="p-1 rounded hover:bg-black/10 flex-shrink-0"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              )}
+
               {files.length > 0 && (
                 <div className="mt-2 space-y-1">
                   {files.map((f, i) => (
@@ -650,8 +673,10 @@ export default function MailComposeModal() {
                       </button>
                     </div>
                   ))}
-                  <div className="text-xs opacity-50 px-1">
-                    Total : {formatBytes(totalSize)} / 20 Mo
+                  <div
+                    className={`text-xs px-1 ${tooLarge ? "text-red-500" : "opacity-50"}`}
+                  >
+                    Total : {formatBytes(totalSize)} / {MAX_ATTACHMENTS_MB} Mo
                   </div>
                 </div>
               )}
@@ -665,16 +690,16 @@ export default function MailComposeModal() {
           >
             <button
               type="button"
-              onClick={handleClose}
+              onClick={handleDiscard}
               className={`px-4 py-2 rounded-lg text-sm ${
                 isDarkMode ? "bg-gray-800 hover:bg-gray-700" : "bg-gray-100 hover:bg-gray-200"
               }`}
             >
-              Annuler
+              Abandonner
             </button>
             <button
               type="button"
-              onClick={handleSaveDraft}
+              onClick={storeDraft}
               disabled={savingDraft || sending}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50 ${
                 isDarkMode

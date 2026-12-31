@@ -33,73 +33,58 @@ WebMail est une application de messagerie web moderne développée avec Next.js,
 
 ## 🛠️ Technologies Utilisées
 
-- Next.js 14 (App Router)
+- Next.js 15 (App Router), React 19
 - Firebase (Authentication, Firestore)
 - TailwindCSS
 - TypeScript
-- Node-IMAP et Nodemailer
+- ImapFlow, Mailparser et Nodemailer
 - React Big Calendar
 - Lucide Icons
 - date-fns
 
 ## 🔒 Sécurité
 
-- Authentification utilisateur via Firebase
-- Chiffrement des mots de passe email
-- Règles de sécurité Firestore personnalisées
-- Gestion sécurisée des tokens d'authentification
+- Authentification via Firebase, vérifiée côté serveur sur chaque route d'API
+- Mots de passe de messagerie chiffrés en AES-256-GCM avec une clé connue du serveur seul
+- Règles Firestore strictes : chacun n'accède qu'à ses données, et les comptes de messagerie ne sont écrits que par le serveur
+- Courriels HTML nettoyés puis affichés dans une iframe isolée, images distantes bloquées par défaut
+- Connexions IMAP/SMTP en TLS avec certificat vérifié, vers des serveurs publics uniquement
 
 ## 🔧 Configuration Requise
 
-- Node.js 18+
+- Node.js 22
 - Compte Firebase
 - Compte email avec accès IMAP/SMTP
 
 ## ⚙️ Variables d'Environnement
 
-```env
-# Firebase Config
-NEXT_PUBLIC_FIREBASE_API_KEY=votre_api_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=votre_auth_domain
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=votre_project_id
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=votre_storage_bucket
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=votre_messaging_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=votre_app_id
+Toutes les variables sont décrites dans [.env.example](.env.example). `ENCRYPTION_KEY` est obligatoire et ne doit jamais porter le préfixe `NEXT_PUBLIC_`, qui la publierait dans le navigateur.
 
-# Firebase Admin
-FIREBASE_ADMIN_PROJECT_ID=votre_project_id
-FIREBASE_ADMIN_CLIENT_EMAIL=votre_client_email
-FIREBASE_ADMIN_PRIVATE_KEY=votre_private_key
+### Pièces jointes de plus de 3 Mo
 
-# Encryption
-ENCRYPTION_KEY=votre_cle_de_chiffrement
-```
-
-## 📝 Notes de Mise à Jour
-
-### 🆕 Dernières Modifications (Mars 2024)
-
-#### 📧 Module Email
-
-- Amélioration de la synchronisation des emails
-- Ajout de logs détaillés pour le débogage
-- Correction du chiffrement des mots de passe
-- Optimisation de la gestion des erreurs
-- Amélioration de la configuration Firebase Admin
-
-#### 👥 Module Contacts
-
-- Ajout de la gestion complète des contacts
-- Interface utilisateur améliorée
-- Synchronisation avec Firestore
-- Système de catégorisation des contacts
+Vercel limite par défaut le corps d'une requête à 4,5 Mo. Après avoir relevé cette limite sur votre projet, ou sur un autre hébergement, augmentez `NEXT_PUBLIC_MAX_ATTACHMENTS_MB`.
 
 ## 🚀 Installation
 
 1. Cloner le repository
 2. Installer les dépendances : `npm install`
-3. Configurer les variables d'environnement
+3. Copier `.env.example` en `.env.local` et le remplir (voir [FIREBASE_SETUP.md](FIREBASE_SETUP.md))
 4. Lancer en développement : `npm run dev`
+
+Vérifications : `npm run typecheck`, `npm run lint`, `npm test`.
+
+## 🔄 Passer d'une version antérieure
+
+Les comptes, mots de passe, messages, brouillons, contacts et événements existants sont conservés. L'ordre compte :
+
+1. Déployer les index : `firebase deploy --only firestore:indexes --project <id>`, et attendre la fin de leur construction.
+2. Déployer l'application, sans rien changer aux variables. Les comptes, existants ou nouveaux, continuent avec l'ancienne clé, et revenir à la version précédente reste possible.
+3. Vérifier la réception et l'envoi, puis déployer les règles : `firebase deploy --only firestore:rules --project <id>`.
+4. Ajouter `ENCRYPTION_KEY` (nouvelle valeur) et redéployer. Ne pas l'ajouter plus tôt : l'ancienne version l'utiliserait et ne saurait plus lire les mots de passe.
+5. Synchroniser chaque compte une fois : son mot de passe est rechiffré à ce moment. L'ancienne version ne peut plus le lire ensuite.
+6. Supprimer `NEXT_PUBLIC_ENCRYPTION_KEY`, redéployer, puis changer les mots de passe des boîtes, car l'ancienne clé était publique.
+
+À la première synchronisation, les états « lu » et « favori » enregistrés par l'ancienne version sont transmis au serveur de messagerie. Dans les dossiers déjà synchronisés, l'historique plus ancien n'est pas importé, pour ne pas faire réapparaître des messages supprimés. Supprimer puis recréer le compte importe les 90 derniers jours.
 
 ## 👥 Contribution
 

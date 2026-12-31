@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     reactStrictMode: true,
-    swcMinify: true,
+    poweredByHeader: false,
     images: {
         remotePatterns: [
             {
@@ -11,30 +11,24 @@ const nextConfig = {
             },
         ],
     },
-    webpack: (config, { isServer }) => {
-        if (!isServer) {
-            config.resolve.fallback = {
-                ...config.resolve.fallback,
-                fs: false,
-                net: false,
-                tls: false,
-            };
-        }
-        return config;
-    },
+    // Chargés tels quels par Node, sans passer par le bundler.
+    serverExternalPackages: ['firebase-admin', 'imapflow', 'mailparser', 'nodemailer'],
     async headers() {
         return [
             {
-                source: "/tinymce/:path*",
+                source: "/:path*",
                 headers: [
-                    {
-                        key: "Cache-Control",
-                        value: "public, max-age=31536000, immutable",
-                    },
+                    { key: "X-Content-Type-Options", value: "nosniff" },
+                    // Pas d'affichage dans l'iframe d'un autre site (détournement de clic).
+                    { key: "X-Frame-Options", value: "DENY" },
+                    { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+                    { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+                    { key: "Strict-Transport-Security", value: "max-age=31536000" },
+                    { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
                 ],
             },
         ];
     },
 }
 
-module.exports = nextConfig 
+module.exports = nextConfig

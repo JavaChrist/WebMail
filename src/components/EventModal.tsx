@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import { format } from "date-fns";
-import { fr } from "date-fns/locale";
 import {
   Users,
   CheckSquare,
@@ -27,9 +26,8 @@ interface CalendarEvent {
 }
 
 interface EventModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  onSave: (event: CalendarEvent) => void;
+  onSave: (event: CalendarEvent) => Promise<void> | void;
   onDelete: (event: CalendarEvent) => void;
   selectedEvent?: CalendarEvent;
   selectedSlot?: { start: Date; end: Date };
@@ -50,7 +48,6 @@ const priorities = {
 } as const;
 
 export default function EventModal({
-  isOpen,
   onClose,
   onSave,
   onDelete,
@@ -85,8 +82,23 @@ export default function EventModal({
     }
   }, [selectedEvent, selectedSlot]);
 
+  /** Vidé, le champ renvoie une date invalide qui ferait planter l'affichage. */
+  const readDate = (value: string, apply: (date: Date) => void) => {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) apply(date);
+  };
+
+  /** Déplacer le début déplace la fin : la durée est conservée. */
+  const changeStart = (date: Date) => {
+    setEnd(new Date(date.getTime() + Math.max(end.getTime() - start.getTime(), 0)));
+    setStart(date);
+  };
+
+  const invalidRange = end <= start;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (invalidRange) return;
     const eventData: CalendarEvent = {
       id: selectedEvent?.id || "",
       title,
@@ -96,8 +108,9 @@ export default function EventModal({
       priority,
       category,
     };
+    // Le parent ferme la fenêtre une fois l'enregistrement réussi : en cas
+    // d'échec, la saisie n'est pas perdue.
     onSave(eventData);
-    onClose();
   };
 
   const handleDelete = () => {
@@ -158,7 +171,7 @@ export default function EventModal({
                 <input
                   type="datetime-local"
                   value={format(start, "yyyy-MM-dd'T'HH:mm")}
-                  onChange={(e) => setStart(new Date(e.target.value))}
+                  onChange={(e) => readDate(e.target.value, changeStart)}
                   className="w-full px-3 py-2 bg-gray-700 text-white rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none opacity-0 absolute inset-0 cursor-pointer"
                   required
                 />
@@ -176,7 +189,7 @@ export default function EventModal({
                 <input
                   type="datetime-local"
                   value={format(end, "yyyy-MM-dd'T'HH:mm")}
-                  onChange={(e) => setEnd(new Date(e.target.value))}
+                  onChange={(e) => readDate(e.target.value, setEnd)}
                   className="w-full px-3 py-2 bg-gray-700 text-white rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none opacity-0 absolute inset-0 cursor-pointer"
                   required
                 />
@@ -187,6 +200,10 @@ export default function EventModal({
               </div>
             </div>
           </div>
+
+          {invalidRange && (
+            <p className="text-sm text-red-400">La fin doit être après le début.</p>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-gray-300 mb-2">
@@ -257,7 +274,8 @@ export default function EventModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+              disabled={invalidRange}
+              className="disabled:opacity-50 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
             >
               {selectedEvent ? "Mettre à jour" : "Créer"}
             </button>

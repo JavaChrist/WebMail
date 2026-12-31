@@ -3,20 +3,21 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Plus, Mail, Edit2, Power, ArrowLeft } from "lucide-react";
+import { Plus, Mail, Edit2, ArrowLeft } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
+import { fr } from "date-fns/locale";
 import { useTheme } from "@/context/ThemeContext";
 import { auth } from "@/config/firebase";
 import type { MailAccount } from "@/types/mail";
 import {
   getAccountsByUser,
-  createAccount,
-  updateAccount,
   deleteAccount,
+  removeBlockedSender,
+  saveAccount,
   setActiveAccount,
-} from "@/lib/mail/accountService";
-import MailAccountModal, {
   type MailAccountFormValues,
-} from "@/components/mail/MailAccountModal";
+} from "@/lib/mail/accountService";
+import MailAccountModal from "@/components/mail/MailAccountModal";
 import MailConfirmModal from "@/components/mail/MailConfirmModal";
 
 interface ToastMsg {
@@ -71,47 +72,8 @@ export default function EmailAccountsPage() {
       return;
     }
     try {
-      if (editing) {
-        await updateAccount(
-          editing.id,
-          {
-            email: values.email,
-            displayName: values.displayName,
-            signature: values.signature,
-            signatureData: values.signatureData,
-            password: values.password,
-            imapServer: values.imapServer,
-            imapPort: values.imapPort,
-            imapSecure: values.imapSecure,
-            smtpServer: values.smtpServer,
-            smtpPort: values.smtpPort,
-            smtpSecure: values.smtpSecure,
-            color: values.color,
-          },
-          { encrypt: true }
-        );
-        showToast("Compte mis à jour");
-      } else {
-        await createAccount(
-          {
-            userId: user.uid,
-            email: values.email,
-            displayName: values.displayName,
-            signature: values.signature,
-            signatureData: values.signatureData,
-            password: values.password,
-            imapServer: values.imapServer,
-            imapPort: values.imapPort,
-            imapSecure: values.imapSecure,
-            smtpServer: values.smtpServer,
-            smtpPort: values.smtpPort,
-            smtpSecure: values.smtpSecure,
-            color: values.color,
-          },
-          { encrypt: true }
-        );
-        showToast("Compte créé, dossiers système initialisés");
-      }
+      await saveAccount(user.uid, values, editing?.id);
+      showToast(editing ? "Compte mis à jour" : "Compte créé");
       setModalOpen(false);
       setEditing(null);
       await load();
@@ -121,6 +83,19 @@ export default function EmailAccountsPage() {
         error instanceof Error ? error.message : "Erreur lors de la sauvegarde",
         "error"
       );
+    }
+  };
+
+  const handleUnblock = async (account: MailAccount, email: string) => {
+    try {
+      await removeBlockedSender(account.id, email);
+      setEditing({
+        ...account,
+        blockedSenders: (account.blockedSenders ?? []).filter((e) => e !== email),
+      });
+      await load();
+    } catch {
+      showToast("L'expéditeur n'a pas pu être débloqué", "error");
     }
   };
 
@@ -136,7 +111,7 @@ export default function EmailAccountsPage() {
     setDeleting(true);
     try {
       const res = await deleteAccount(account.id);
-      // Si le compte supprimé était actif, en activer un autre s'il en reste.
+      // Si le compte supprimé était celui ouvert par défaut, en choisir un autre.
       if (account.isActive) {
         const remaining = accounts.filter((a) => a.id !== account.id);
         if (remaining[0]) {
@@ -154,18 +129,6 @@ export default function EmailAccountsPage() {
       showToast("Erreur lors de la suppression", "error");
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleToggleActive = async (account: MailAccount) => {
-    if (!auth.currentUser) return;
-    try {
-      await setActiveAccount(auth.currentUser.uid, account.id);
-      showToast(`${account.displayName} est désormais actif`);
-      await load();
-    } catch (error) {
-      console.error(error);
-      showToast("Erreur lors du changement de compte actif", "error");
     }
   };
 
@@ -230,22 +193,11 @@ export default function EmailAccountsPage() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => handleToggleActive(account)}
-                  title={account.isActive ? "Compte actif" : "Activer"}
-                  className={`p-2 rounded-lg ${
-                    account.isActive
-                      ? "text-green-500"
-                      : "hover:bg-gray-200 dark:hover:bg-gray-700"
-                  }`}
-                >
-                  <Power size={16} />
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     setEditing(account);
                     setModalOpen(true);
                   }}
+                  title="Modifier le compte"
                   className="p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"
                 >
                   <Edit2 size={16} />
@@ -256,11 +208,16 @@ export default function EmailAccountsPage() {
               <div className="truncate">{account.email}</div>
               <div>SMTP: {account.smtpServer}:{account.smtpPort}</div>
               <div>IMAP: {account.imapServer}:{account.imapPort}</div>
-              {account.isActive && (
-                <span className="inline-block mt-2 px-2 py-0.5 text-xs rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300">
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100">
                   Actif
                 </span>
-              )}
+                <span className="text-xs">
+                  {account.lastSyncAt
+                    ? `Relevé ${formatDistanceToNow(account.lastSyncAt, { locale: fr, addSuffix: true })}`
+                    : "Pas encore relevé"}
+                </span>
+              </div>
             </div>
           </div>
         ))}
@@ -279,6 +236,7 @@ export default function EmailAccountsPage() {
         }}
         onSave={handleSave}
         onDelete={requestDelete}
+        onUnblock={handleUnblock}
       />
 
       <MailConfirmModal
@@ -295,7 +253,7 @@ export default function EmailAccountsPage() {
         }
         message={
           deleteTarget
-            ? `Supprimer le compte ${deleteTarget.email} ? Cette action supprimera définitivement le compte ET tous ses dossiers et messages locaux. Action irréversible.`
+            ? `Supprimer le compte ${deleteTarget.email} ? Cette action supprimera définitivement le compte ET tous ses dossiers et messages dans WebMail (votre boîte chez l'hébergeur n'est pas touchée). Action irréversible.`
             : ""
         }
         onCancel={() => setDeleteTarget(null)}
