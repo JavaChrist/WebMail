@@ -5,6 +5,7 @@ import { Building2, Copy, Mail, MapPin, Phone } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
 import { contactName, mapUrl } from "@/lib/contacts";
 import { Contact, contactCategories } from "./ContactModal";
+import Toast from "@/components/Toast";
 
 interface ContactListProps {
   contacts: Contact[];
@@ -179,12 +180,10 @@ export default function ContactList({
         })}
       </div>
       {copied && (
-        <div
-          role="status"
-          className="fixed bottom-20 right-4 z-50 rounded-lg bg-rail px-4 py-2.5 text-sm text-white shadow-lg md:bottom-4"
-        >
-          {copied}
-        </div>
+        <Toast
+          message={copied}
+          className="fixed bottom-20 right-4 z-50 md:bottom-4"
+        />
       )}
     </>
   );

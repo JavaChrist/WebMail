@@ -6,6 +6,7 @@ import { prepareImage } from "@/lib/mail/editorImage";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
 import { escapeHtml } from "@/lib/mail/text";
 import type { SignatureData, SignatureSocial } from "@/types/mail";
+import SelectMenu from "@/components/SelectMenu";
 
 const ACCENT_DEFAULT = "#1a4ed8";
 
@@ -374,7 +375,7 @@ export default function SignatureAssistant({ data: current, onChange }: Signatur
                   key={i}
                   className="flex flex-wrap items-center gap-2 p-2 rounded-lg border border-line"
                 >
-                  <select
+                  <SelectMenu
                     value={s.type}
                     onChange={(e) => setSocial(i, { type: e.target.value })}
                     className={smallField}
@@ -384,7 +385,7 @@ export default function SignatureAssistant({ data: current, onChange }: Signatur
                         {socialLabel(t)}
                       </option>
                     ))}
-                  </select>
+                  </SelectMenu>
                   <input
                     type="url"
                     value={s.url}

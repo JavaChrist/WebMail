@@ -40,6 +40,7 @@ import {
   runMessageAction,
   saveDraft as saveDraftService,
 } from "@/lib/mail/messageService";
+import { askConfirm } from "@/lib/dialogs";
 
 const AUTO_SYNC_MS = 5 * 60 * 1000;
 /** À l'ouverture, on synchronise si la dernière synchro est plus ancienne. */
@@ -506,7 +507,13 @@ export function MailProvider({
         list.every((m) => folderMap[m.primaryFolderId]?.folderType === "trash");
       if (!permanent) return moveToType(list, "trash");
       const label = list.length > 1 ? `ces ${list.length} messages` : "ce message";
-      if (!window.confirm(`Supprimer définitivement ${label} ?`)) return;
+      const sure = await askConfirm({
+        title: `Supprimer définitivement ${label} ?`,
+        message: "Cette suppression ne peut pas être annulée.",
+        confirmLabel: "Supprimer",
+        destructive: true,
+      });
+      if (!sure) return;
       if (await act(list, "delete")) showToast("Supprimé définitivement");
     },
     [act, deleteForever, folderMap, moveToType, showToast]

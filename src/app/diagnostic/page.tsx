@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { auth } from "@/config/firebase";
 import { getAccountsByUser } from "@/lib/mail/accountService";
+import { CircleCheck, CircleX, Info, TriangleAlert } from "lucide-react";
 
 interface DiagnosticResult {
   test: string;
@@ -118,10 +119,10 @@ export default function DiagnosticPage() {
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case "success": return "✅";
-      case "warning": return "⚠️";
-      case "error": return "❌";
-      default: return "ℹ️";
+      case "success": return <CircleCheck size={24} />;
+      case "warning": return <TriangleAlert size={24} />;
+      case "error": return <CircleX size={24} />;
+      default: return <Info size={24} />;
     }
   };
 
@@ -168,7 +169,7 @@ export default function DiagnosticPage() {
               className="p-4 rounded-lg border bg-surface border-line"
             >
               <div className="flex items-start gap-3">
-                <span className="text-2xl">{getStatusIcon(result.status)}</span>
+                <span className={getStatusColor(result.status)}>{getStatusIcon(result.status)}</span>
                 <div className="flex-1">
                   <h3 className="font-medium">{result.test}</h3>
                   <p className={`${getStatusColor(result.status)} mt-1`}>

@@ -3,6 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { X } from "lucide-react";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
+import SelectMenu from "@/components/SelectMenu";
 
 // Types et constantes
 export const contactCategories = {
@@ -270,7 +271,7 @@ export default function ContactModal({
                     <label className="block text-sm font-medium text-ink">
                       Catégorie
                     </label>
-                    <select
+                    <SelectMenu
                       value={contact.categorie}
                       onChange={(e) =>
                         setContact({
@@ -278,14 +279,15 @@ export default function ContactModal({
                           categorie: e.target.value as ContactCategory,
                         })
                       }
-                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
+                      className="rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
+                      wrapClassName="mt-1 w-full"
                     >
                       {Object.entries(contactCategories).map(([key, value]) => (
                         <option key={key} value={key}>
                           {value.label}
                         </option>
                       ))}
-                    </select>
+                    </SelectMenu>
                   </div>
 
                   <div>

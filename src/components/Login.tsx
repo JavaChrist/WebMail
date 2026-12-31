@@ -22,7 +22,7 @@ export default function Login() {
   const [info, setInfo] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
 
-  // ✅ Purger les champs quand l'utilisateur arrive sur /login
+  // Purger les champs quand l'utilisateur arrive sur /login
   useEffect(() => {
     if (pathname === "/login") {
       setEmail("temp-value");

@@ -18,10 +18,12 @@ import {
 } from "lucide-react";
 import type { RichText } from "@/hooks/mail/useRichText";
 import { FONTS, FONT_SIZES } from "@/lib/settings";
+import SelectMenu from "@/components/SelectMenu";
+import { askText } from "@/lib/dialogs";
 
 const BUTTON =
   "flex h-9 w-9 flex-none items-center justify-center rounded-lg hover:bg-subtle";
-const SELECT = "h-9 flex-none rounded-lg bg-transparent px-1.5 text-[13px] hover:bg-subtle [&>option]:bg-surface";
+const SELECT = "h-9 rounded-lg bg-transparent px-1.5 text-[13px] hover:bg-subtle";
 
 /** Largeur, remplacement et retrait de l'image choisie dans le texte. */
 function ImageTools({ rich, image }: { rich: RichText; image: HTMLImageElement }) {
@@ -125,12 +127,13 @@ export default function RichToolbar({
             {tool("Gras", <Bold size={17} />, () => exec("bold"))}
             {tool("Italique", <Italic size={17} />, () => exec("italic"))}
             {tool("Souligné", <Underline size={17} />, () => exec("underline"))}
-            <select
+            <SelectMenu
               aria-label="Police"
               title="Police"
               value=""
               onChange={(e) => exec("fontName", e.target.value)}
-              className={`${SELECT} w-[84px]`}
+              className={SELECT}
+              wrapClassName="w-[104px] flex-none"
             >
               <option value="" disabled>
                 Police
@@ -140,13 +143,14 @@ export default function RichToolbar({
                   {f}
                 </option>
               ))}
-            </select>
-            <select
+            </SelectMenu>
+            <SelectMenu
               aria-label="Taille du texte"
               title="Taille du texte"
               value=""
               onChange={(e) => exec("fontSize", e.target.value)}
-              className={`${SELECT} w-[84px]`}
+              className={SELECT}
+              wrapClassName="w-[104px] flex-none"
             >
               <option value="" disabled>
                 Taille
@@ -156,7 +160,7 @@ export default function RichToolbar({
                   {s}
                 </option>
               ))}
-            </select>
+            </SelectMenu>
             {tool("Couleur du texte", <Palette size={17} />, () => colorRef.current?.click())}
             <input
               ref={colorRef}
@@ -176,9 +180,14 @@ export default function RichToolbar({
               exec("insertOrderedList")
             )}
             {divider}
-            {tool("Insérer un lien", <Link2 size={17} />, () => {
-              const url = window.prompt("Adresse du lien :", "https://");
-              if (url) exec("createLink", url);
+            {tool("Insérer un lien", <Link2 size={17} />, async () => {
+              const url = await askText({
+                title: "Insérer un lien",
+                field: { label: "Adresse du lien", value: "https://" },
+                confirmLabel: "Insérer",
+              });
+              // Une fois la fenêtre fermée : elle rend d'abord le curseur au bouton.
+              if (url) setTimeout(() => exec("createLink", url), 50);
             })}
             {tool("Insérer une image", <ImageIcon size={17} />, () => fileRef.current?.click())}
             <input

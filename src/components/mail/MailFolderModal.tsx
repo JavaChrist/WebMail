@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { X, FolderPlus, Pencil, Trash2, AlertTriangle } from "lucide-react";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { MailFolder, MailFolderNode } from "@/types/mail";
+import SelectMenu from "@/components/SelectMenu";
 
 export type FolderModalMode = "create" | "rename" | "delete";
 
@@ -178,10 +179,11 @@ export default function MailFolderModal({
                   <label className="block text-sm font-medium mb-1">
                     Dossier parent (optionnel)
                   </label>
-                  <select
+                  <SelectMenu
                     value={parentId}
                     onChange={(e) => setParentId(e.target.value)}
                     className={field}
+                    wrapClassName="w-full"
                   >
                     <option value="">Aucun (racine)</option>
                     {parentOptions.map((f) => (
@@ -189,7 +191,7 @@ export default function MailFolderModal({
                         {f.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectMenu>
                 </div>
               )}
 
