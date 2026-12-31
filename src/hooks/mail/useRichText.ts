@@ -16,16 +16,17 @@ export function useRichText(
   const range = useRef<Range | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
 
+  const remember = useCallback(() => {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || !editor.current) return;
+    const current = selection.getRangeAt(0);
+    if (editor.current.contains(current.commonAncestorContainer)) range.current = current;
+  }, [editor]);
+
   useEffect(() => {
-    const remember = () => {
-      const selection = window.getSelection();
-      if (!selection?.rangeCount || !editor.current) return;
-      const current = selection.getRangeAt(0);
-      if (editor.current.contains(current.commonAncestorContainer)) range.current = current;
-    };
     document.addEventListener("selectionchange", remember);
     return () => document.removeEventListener("selectionchange", remember);
-  }, [editor]);
+  }, [remember]);
 
   const changed = useCallback(() => {
     if (editor.current) onChange(editor.current.innerHTML);
@@ -58,10 +59,29 @@ export function useRichText(
         document.execCommand("styleWithCSS", false, "true");
         document.execCommand(command, false, value);
       }
+      // Sans attendre l'événement : une autre commande peut suivre aussitôt.
+      remember();
       changed();
     },
-    [editor, changed]
+    [editor, changed, remember]
   );
+
+  /** Texte de la ligne en cours, avant le curseur. */
+  const textBefore = useCallback((): string => {
+    const el = editor.current;
+    const caret = range.current;
+    if (!el || !caret || !el.contains(caret.startContainer)) return "";
+    const node = caret.startContainer;
+    const parent = node instanceof Element ? node : node.parentElement;
+    const block = parent?.closest("p, div, li, td, blockquote, h1, h2, h3") ?? el;
+    const before = document.createRange();
+    before.setStart(el.contains(block) ? block : el, 0);
+    before.setEnd(caret.startContainer, caret.startOffset);
+    const box = document.createElement("div");
+    box.append(before.cloneContents());
+    box.querySelectorAll("br, div, p").forEach((br) => br.before("\n"));
+    return (box.textContent ?? "").split("\n").pop()!.replace(/\u00a0/g, " ");
+  }, [editor]);
 
   const insertImage = useCallback(
     async (file: Blob, replaced?: HTMLImageElement | null) => {
@@ -101,7 +121,7 @@ export function useRichText(
     setImage(e.target instanceof HTMLImageElement ? e.target : null);
   }, []);
 
-  return { exec, insertImage, image, setImage, changed, editorProps: { onPaste, onClick } };
+  return { exec, textBefore, insertImage, image, setImage, changed, editorProps: { onPaste, onClick } };
 }
 
 export type RichText = ReturnType<typeof useRichText>;

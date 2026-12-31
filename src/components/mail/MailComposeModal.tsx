@@ -13,18 +13,22 @@ import {
   Loader2,
   Check,
   LayoutTemplate,
+  Mic,
+  Square,
   Undo2,
 } from "lucide-react";
 import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { useOutbox } from "@/hooks/mail/useOutbox";
+import { useDictation } from "@/hooks/mail/useDictation";
 import { useRichText } from "@/hooks/mail/useRichText";
 import { saveSnippet, useSnippets } from "@/hooks/mail/useSnippets";
 import type { ComposeDraft } from "@/types/mail";
 import { rewriteHtml, type AiAction, type Rewrite } from "@/lib/mail/aiClient";
 import { apiJson } from "@/lib/mail/apiClient";
 import { addMissingContacts } from "@/lib/contacts";
+import { joinDictation, spokenPunctuation } from "@/lib/mail/dictation";
 import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
 import {
@@ -128,6 +132,19 @@ export default function MailComposeModal() {
   const onEdit = useCallback((body: string) => updateDraft({ body }), [updateDraft]);
   const onError = useCallback((m: string) => showToast(m, "error"), [showToast]);
   const rich = useRichText(editorRef, onEdit, onError);
+
+  const dictation = useDictation({
+    active: !!composeDraft && !sending,
+    lang: ai.dictationLang,
+    onText: (heard) => {
+      const text = joinDictation(rich.textBefore(), spokenPunctuation(heard, ai.dictationLang));
+      text.split("\n").forEach((line, i) => {
+        if (i) rich.exec("insertParagraph");
+        if (line) rich.exec("insertText", line);
+      });
+    },
+    onError,
+  });
 
   /** Signature par défaut d'une boîte, pour ce type de message. */
   const defaultSignature = (accountId: string, draft: ComposeDraft): string => {
@@ -671,7 +688,41 @@ export default function MailComposeModal() {
                 />
               )}
 
-              <RichToolbar rich={rich} formatting={mail.format !== "text"}>
+              <RichToolbar
+                rich={rich}
+                formatting={mail.format !== "text"}
+                start={
+                  dictation.supported && (
+                    <button
+                      type="button"
+                      aria-pressed={dictation.listening}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={dictation.listening ? dictation.stop : dictation.start}
+                      className={`flex h-9 flex-none items-center gap-2 rounded-lg px-2.5 text-sm ${
+                        dictation.listening
+                          ? "bg-accent font-medium text-white hover:bg-accent-strong"
+                          : "hover:bg-subtle"
+                      }`}
+                    >
+                      {dictation.listening ? <Square size={15} fill="currentColor" /> : <Mic size={17} />}
+                      {dictation.listening ? "Arrêter" : "Dicter"}
+                    </button>
+                  )
+                }
+                below={
+                  dictation.listening && (
+                    <p
+                      role="status"
+                      className="flex items-center gap-2 border-b bg-accent-soft px-4 py-2 text-[13px] sm:px-6"
+                    >
+                      <Mic size={16} className="flex-none animate-pulse text-accent-text" />
+                      <span className="min-w-0 truncate" dir="auto">
+                        {dictation.heard || "Je vous écoute…"}
+                      </span>
+                    </p>
+                  )
+                }
+              >
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}

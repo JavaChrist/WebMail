@@ -5,6 +5,7 @@ import { MAX_SUMMARIES, SUMMARY_LENGTHS } from "@/lib/mail/summary";
 import type { Settings } from "@/lib/settings";
 import { UserMinus } from "lucide-react";
 import SenderList from "./SenderList";
+import VoiceCards from "./VoiceCards";
 import type { SectionProps } from "./sections";
 import { Card, Group, Radios, Select, Toggle } from "./ui";
 
@@ -84,6 +85,7 @@ export default function AiSection({ showToast }: SectionProps) {
           />
         </Card>
       )}
+      <VoiceCards showToast={showToast} />
     </>
   );
 }

@@ -37,7 +37,7 @@ export default function MailSummaryBox({ message }: { message: MailMessage }) {
   return (
     <section
       aria-label="Résumé"
-      className="max-w-[796px] rounded-[10px] bg-accent-soft px-3.5 py-3"
+      className="w-full max-w-[796px] rounded-[10px] bg-accent-soft px-3.5 py-3"
     >
       <div className="flex min-h-[24px] flex-wrap items-center justify-between gap-x-3 text-[13px]">
         <h2 className="flex items-center gap-2 font-semibold">
