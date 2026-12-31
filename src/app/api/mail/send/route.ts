@@ -37,6 +37,7 @@ interface OutgoingAttachment {
   filename: string;
   content: Buffer;
   contentType: string;
+  contentDisposition?: "attachment";
 }
 
 /** Ces fournisseurs rangent eux-mêmes la copie dans « Envoyés ». */
@@ -75,7 +76,8 @@ async function threadHeaders(id: unknown, uid: string) {
 /** Pièces jointes d'un message transféré, relues sur le serveur IMAP. */
 async function loadForwarded(
   id: unknown,
-  uid: string
+  uid: string,
+  whole: boolean
 ): Promise<OutgoingAttachment[]> {
   let source: Buffer;
   try {
@@ -89,7 +91,19 @@ async function loadForwarded(
     }
     throw error;
   }
-  return (await simpleParser(source)).attachments
+  const original = await simpleParser(source);
+  if (whole) {
+    const name = (original.subject || "message").replace(/[\\/:*?"<>|\r\n]+/g, "-");
+    return [
+      {
+        filename: `${name.slice(0, 120)}.eml`,
+        content: source,
+        contentType: "message/rfc822",
+        contentDisposition: "attachment",
+      },
+    ];
+  }
+  return original.attachments
     .filter((a) => !a.related)
     .map((a) => ({
       filename: a.filename || "piece-jointe",
@@ -170,7 +184,7 @@ export async function POST(request: Request) {
     const attachments = [
       ...uploaded,
       ...(body.forwardMessageId
-        ? await loadForwarded(body.forwardMessageId, uid)
+        ? await loadForwarded(body.forwardMessageId, uid, body.forwardWhole === true)
         : []),
     ];
 

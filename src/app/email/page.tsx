@@ -31,8 +31,11 @@ function EmailPageContent() {
   }
 
   return (
-    <MailProvider initialMessageId={params.get("emailId")}
-      initialRecipient={params.get("to")}>
+    <MailProvider
+      initialMessageId={params.get("emailId")}
+      initialRecipient={params.get("to")}
+      initialMailto={params.get("mailto")}
+    >
       <MailLayout />
     </MailProvider>
   );

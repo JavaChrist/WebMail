@@ -114,6 +114,7 @@ export interface MailMessage {
   /** Brouillon : message auquel il répond / dont il transfère les pièces jointes. */
   replyToMessageId?: string;
   forwardMessageId?: string;
+  forwardWhole?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -156,6 +157,8 @@ export interface ComposeDraft {
   /** Message dont les pièces jointes sont reprises à l'envoi. */
   forwardMessageId?: string;
   forwardAttachments?: MailAttachment[];
+  /** Vrai : le message transféré est joint en entier (.eml). */
+  forwardWhole?: boolean;
   /** Corps déjà signé (brouillon, envoi annulé) : à rouvrir tel quel. */
   keepBody?: boolean;
 }

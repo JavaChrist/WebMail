@@ -15,7 +15,9 @@ import {
   resolveFolderTypeFromImap,
 } from "./constants";
 import { ConnectionLostError, withImap, type OwnedAccount } from "./accountAccess";
-import { ensureMailbox, loadServerFolders } from "./imapFolders";
+import { mergeSettings, DEFAULT_SETTINGS, type Settings } from "@/lib/settings";
+import { ensureMailbox, loadServerFolders, type ServerFolder } from "./imapFolders";
+import { listsSender, runRules } from "./rules";
 import { parseMessage, type ParsedMessage } from "./messageParser";
 import {
   diffFolder,
@@ -264,6 +266,16 @@ async function findExisting(
   return out;
 }
 
+/** Message téléchargé, pas encore enregistré. */
+interface Arrived {
+  uid: number;
+  messageId: string;
+  parsed: ParsedMessage;
+  date: Date;
+  read: boolean;
+  starred: boolean;
+}
+
 class AccountSync {
   synced = 0;
   removed = 0;
@@ -271,8 +283,13 @@ class AccountSync {
   constructor(
     private readonly client: ImapFlow,
     private readonly account: OwnedAccount,
-    private readonly deadline: number
+    private readonly deadline: number,
+    private readonly prefs: Settings["mail"]
   ) {}
+
+  private folders: ServerFolder[] | null = null;
+  /** Un message a rejoint un dossier déjà relevé : une autre passe le trouvera. */
+  private again = false;
 
   private get outOfTime() {
     return Date.now() > this.deadline;
@@ -325,7 +342,7 @@ class AccountSync {
       synced: this.synced,
       removed: this.removed,
       folders: records.length,
-      pending,
+      pending: pending || this.again,
     };
   }
 
@@ -357,7 +374,7 @@ class AccountSync {
     for (let i = 0; i < fresh.length; i += CHUNK_SIZE) {
       if (this.outOfTime) return true;
       const chunk = fresh.slice(i, i + CHUNK_SIZE);
-      await this.importMessages(record, chunk);
+      await this.importMessages(record, chunk, "new");
       await this.saveFolder(record, { lastSeenUid: Math.max(...chunk) });
     }
     await adminDb
@@ -399,7 +416,7 @@ class AccountSync {
     const seen = planBackfill(uids, record.lastSeenUid + 1, ADOPT_WINDOW);
     for (let i = 0; i < seen.length; i += ADOPT_CHUNK) {
       if (this.outOfTime) return false;
-      await this.importMessages(record, seen.slice(i, i + ADOPT_CHUNK), true);
+      await this.importMessages(record, seen.slice(i, i + ADOPT_CHUNK), "adopt");
     }
     await this.saveFolder(record, { backfillUid: 0 });
     return true;
@@ -514,14 +531,16 @@ class AccountSync {
   }
 
   /**
-   * Enregistre les messages absents de l'application. `adoptOnly` : ne crée
-   * rien, rattache seulement les messages déjà connus.
+   * Enregistre les messages absents de l'application. « adopt » : ne crée rien,
+   * rattache seulement les messages déjà connus. « new » : messages qui viennent
+   * d'arriver, les seuls que les règles et la liste sûre concernent.
    */
   private async importMessages(
     record: FolderRecord,
     uids: number[],
-    adoptOnly = false
+    mode: "history" | "adopt" | "new" = "history"
   ) {
+    const adoptOnly = mode === "adopt";
     const headers = await this.client.fetchAll(
       uids,
       { uid: true, envelope: true, flags: true, internalDate: true },
@@ -571,7 +590,8 @@ class AccountSync {
         if (
           record.folderType === "inbox" &&
           sender &&
-          this.account.blockedSenders.includes(sender)
+          listsSender(this.account.blockedSenders, sender) &&
+          !listsSender(this.prefs.safeSenders, sender)
         ) {
           blocked.push(m.uid);
         } else {
@@ -597,6 +617,7 @@ class AccountSync {
         { uid: true }
       );
       const added = new Set<string>();
+      const arrived: Arrived[] = [];
       for (const { uid, source } of sources) {
         const head = missing.get(uid);
         if (!head || !source) continue;
@@ -610,7 +631,18 @@ class AccountSync {
           continue;
         }
         added.add(messageId);
-        const date = parsed.date ?? new Date(head.internalDate ?? Date.now());
+        arrived.push({
+          uid,
+          messageId,
+          parsed,
+          date: parsed.date ?? new Date(head.internalDate ?? Date.now()),
+          read:
+            record.folderType === "sent" || (head.flags?.has("\\Seen") ?? false),
+          starred: head.flags?.has("\\Flagged") ?? false,
+        });
+      }
+      const kept = mode === "new" ? await this.sortArrivals(record, arrived) : arrived;
+      for (const { uid, messageId, parsed, date, read, starred } of kept) {
         await writer.set(adminDb.collection(MESSAGES).doc(), {
           userId: this.account.userId,
           accountId: this.account.id,
@@ -631,9 +663,8 @@ class AccountSync {
           timestamp: Timestamp.fromDate(
             Number.isNaN(date.getTime()) ? new Date() : date
           ),
-          read:
-            record.folderType === "sent" || (head.flags?.has("\\Seen") ?? false),
-          starred: head.flags?.has("\\Flagged") ?? false,
+          read,
+          starred,
           hasAttachments: parsed.hasAttachments,
           attachments: parsed.attachments,
           flags: [],
@@ -647,20 +678,98 @@ class AccountSync {
     if (blocked.length) await this.moveToSpam(blocked);
   }
 
+  private async serverFolders(): Promise<ServerFolder[]> {
+    this.folders ??= await loadServerFolders(this.account.id);
+    return this.folders;
+  }
+
+  /** Déplace sur le serveur ; faux si le dossier manque ou si c'est refusé. */
+  private async moveTo(
+    uids: number[],
+    find: (folder: ServerFolder) => boolean
+  ): Promise<boolean> {
+    const folders = await this.serverFolders();
+    const target = folders.find(find);
+    if (!target) return false;
+    const isNew = !target.imapPath;
+    const path = await ensureMailbox(this.client, target, folders);
+    const moved = await this.client.messageMove(uids, path, { uid: true });
+    if (!moved) return false;
+    // Boîte de réception déjà relevée, ou dossier créé à l'instant.
+    if (isNew || target.folderType === "inbox") this.again = true;
+    return true;
+  }
+
   /** Expéditeurs bloqués : le message part dans le Spam sur le serveur. */
   private async moveToSpam(uids: number[]) {
-    const folders = await loadServerFolders(this.account.id);
-    const spam = folders.find((f) => f.folderType === "spam");
-    if (!spam) return;
-    const path = await ensureMailbox(this.client, spam, folders);
-    await this.client.messageMove(uids, path, { uid: true });
+    await this.moveTo(uids, (f) => f.folderType === "spam");
+  }
+
+  /**
+   * Applique les règles aux nouveaux messages de la réception, et sort du Spam
+   * ceux des expéditeurs sûrs. Un message déplacé sera enregistré en relevant
+   * son nouveau dossier ; un message que le serveur refuse de déplacer reste là.
+   */
+  private async sortArrivals(record: FolderRecord, arrived: Arrived[]) {
+    const { rules, safeSenders } = this.prefs;
+    if (record.folderType === "spam") {
+      const safe = arrived.filter((m) => listsSender(safeSenders, m.parsed.from.email));
+      if (!safe.length) return arrived;
+      const moved = await this.moveTo(
+        safe.map((m) => m.uid),
+        (f) => f.folderType === "inbox"
+      );
+      return moved ? arrived.filter((m) => !safe.includes(m)) : arrived;
+    }
+    if (record.folderType !== "inbox" || !rules.length) return arrived;
+
+    const folders = await this.serverFolders();
+    const seen: number[] = [];
+    const flagged: number[] = [];
+    const moves = new Map<string, number[]>();
+    for (const m of arrived) {
+      const outcome = runRules(rules, this.account.id, {
+        ...m.parsed,
+        text: m.parsed.contentText,
+      });
+      if (outcome.read && !m.read) {
+        m.read = true;
+        seen.push(m.uid);
+      }
+      if (outcome.star && !m.starred) {
+        m.starred = true;
+        flagged.push(m.uid);
+      }
+      const { target } = outcome;
+      if (!target) continue;
+      const folder = folders.find((f) =>
+        target === "trash" ? f.folderType === "trash" : f.id === target.folderId
+      );
+      // Un expéditeur sûr sorti du Spam y retournerait sans fin.
+      const loops =
+        folder?.folderType === "spam" && listsSender(safeSenders, m.parsed.from.email);
+      if (folder && folder.folderType !== "inbox" && !loops) {
+        moves.set(folder.id, [...(moves.get(folder.id) ?? []), m.uid]);
+      }
+    }
+    if (seen.length) await this.client.messageFlagsAdd(seen, ["\\Seen"], { uid: true });
+    if (flagged.length) {
+      await this.client.messageFlagsAdd(flagged, ["\\Flagged"], { uid: true });
+    }
+    const gone = new Set<number>();
+    for (const [folderId, uids] of moves) {
+      if (await this.moveTo(uids, (f) => f.id === folderId)) uids.forEach((u) => gone.add(u));
+    }
+    return arrived.filter((m) => !gone.has(m.uid));
   }
 }
 
 export async function syncAccount(account: OwnedAccount): Promise<SyncResult> {
   const start = Date.now();
+  const saved = await adminDb.collection("userSettings").doc(account.userId).get();
+  const { mail } = mergeSettings(DEFAULT_SETTINGS, saved.data());
   const attempt = (deadline: number) =>
-    withImap(account, (client) => new AccountSync(client, account, deadline).run());
+    withImap(account, (client) => new AccountSync(client, account, deadline, mail).run());
   try {
     return await attempt(start + TIME_BUDGET_MS);
   } catch (error) {

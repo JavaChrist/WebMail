@@ -126,7 +126,8 @@ export default function MailComposeModal() {
 
   /** Signature par défaut d'une boîte, pour ce type de message. */
   const defaultSignature = (accountId: string, draft: ComposeDraft): string => {
-    const reply = !!draft.replyToMessageId || draft.body.includes("data-mail-quote");
+    const reply =
+      !!draft.replyToMessageId || !!draft.forwardWhole || draft.body.includes("data-mail-quote");
     const id = defaults[accountId]?.[reply ? "reply" : "compose"] ?? "";
     return signatures.some((x) => x.id === id) ? id : "";
   };
@@ -198,6 +199,7 @@ export default function MailComposeModal() {
       format: mail.format,
       replyToMessageId: draft.replyToMessageId,
       forwardMessageId: draft.forwardMessageId,
+      forwardWhole: draft.forwardWhole,
       attachments,
     });
     showToast("Message envoyé");
@@ -716,6 +718,7 @@ export default function MailComposeModal() {
                         updateDraft({
                           forwardMessageId: undefined,
                           forwardAttachments: undefined,
+                          forwardWhole: undefined,
                         })
                     )}
                   {files.map((f, i) =>

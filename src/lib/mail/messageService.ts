@@ -66,6 +66,7 @@ function mapMessage(id: string, data: Record<string, unknown>): MailMessage {
     isDraft: Boolean(data.isDraft),
     replyToMessageId: data.replyToMessageId as string | undefined,
     forwardMessageId: data.forwardMessageId as string | undefined,
+    forwardWhole: Boolean(data.forwardWhole),
     createdAt: toDate(data.createdAt),
     updatedAt: toDate(data.updatedAt),
   };
@@ -222,6 +223,7 @@ export async function saveDraft(
     isDraft: true,
     replyToMessageId: draft.replyToMessageId ?? null,
     forwardMessageId: draft.forwardMessageId ?? null,
+    forwardWhole: draft.forwardWhole ?? false,
     hasAttachments: attachments.length > 0,
     attachments,
     updatedAt: now,
