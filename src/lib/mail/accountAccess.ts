@@ -73,6 +73,9 @@ export async function loadOwnedAccount(
   };
 }
 
+/** Le serveur a coupé une session déjà ouverte : une nouvelle tentative a un sens. */
+export class ConnectionLostError extends ApiError {}
+
 /** Ouvre une session IMAP, exécute `fn` puis referme toujours la connexion. */
 export async function withImap<T>(
   account: MailCredentials,
@@ -97,7 +100,10 @@ export async function withImap<T>(
     socketTimeout: 45000,
   });
   // Sans écouteur, une coupure réseau ferait tomber le processus.
-  client.on("error", () => undefined);
+  let cause = "";
+  client.on("error", (error: Error & { code?: string }) => {
+    cause = `${error.code ?? ""} ${error.message}`.trim();
+  });
   try {
     await client.connect();
   } catch (error) {
@@ -112,6 +118,11 @@ export async function withImap<T>(
         "Erreur pendant la session IMAP:",
         error instanceof Error ? error.stack ?? error.message : error
       );
+      if (!client.usable) {
+        const { reason } = error as { reason?: string };
+        console.error("Coupure IMAP, motif :", reason || cause || "fermée sans explication");
+        throw new ConnectionLostError(describeMailError(error, "IMAP").message, 502);
+      }
     }
     throw describeMailError(error, "IMAP");
   } finally {
