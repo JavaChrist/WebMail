@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { escapeText, parseMarked, toBatches } from "@/lib/mail/translationMarkup";
-import { translateSegments } from "@/lib/mail/aiService";
+import { runSegments } from "@/lib/mail/aiService";
 
 describe("repères de mise en forme", () => {
   it("relit les repères, même déplacés par la traduction", () => {
@@ -31,7 +31,7 @@ describe("repères de mise en forme", () => {
   });
 });
 
-describe("translateSegments", () => {
+describe("runSegments", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -51,19 +51,19 @@ describe("translateSegments", () => {
 
   it("remet les passages dans l'ordre et signale les oublis", async () => {
     const fetchMock = answer(
-      text({ translations: [{ id: 2, text: "Trois" }, { id: 0, text: "Un" }] })
+      text({ passages: [{ id: 2, text: "Trois" }, { id: 0, text: "Un" }] })
     );
-    expect(await translateSegments(["One", "Two", "Three"])).toEqual(["Un", null, "Trois"]);
+    expect(await runSegments("translate", ["One", "Two", "Three"])).toEqual(["Un", null, "Trois"]);
     const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
     expect(body.output_config.format.type).toBe("json_schema");
     expect(JSON.parse(body.messages[0].content)[1]).toEqual({ id: 1, text: "Two" });
   });
   it("refuse une réponse coupée, refusée ou illisible", async () => {
     answer({ stop_reason: "max_tokens", content: [] });
-    await expect(translateSegments(["One"])).rejects.toThrow(/incomplète/);
+    await expect(runSegments("translate", ["One"])).rejects.toThrow(/incomplète/);
     answer({ stop_reason: "refusal", content: [] });
-    await expect(translateSegments(["One"])).rejects.toThrow(/refusé/);
+    await expect(runSegments("translate", ["One"])).rejects.toThrow(/refusé/);
     answer({ stop_reason: "end_turn", content: [{ type: "text", text: "non" }] });
-    await expect(translateSegments(["One"])).rejects.toThrow(/illisible/);
+    await expect(runSegments("translate", ["One"])).rejects.toThrow(/illisible/);
   });
 });

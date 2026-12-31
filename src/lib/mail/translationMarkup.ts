@@ -11,7 +11,7 @@ const MARKER = /<g(\d+)>|<\/g(\d+)>|<x(\d+)\s*\/>/g;
 export const escapeText = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const unescapeText = (text: string) =>
+export const unescapeText = (text: string) =>
   text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 /**

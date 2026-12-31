@@ -1,21 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiJson } from "@/lib/mail/apiClient";
+import { askAi, MAX_CHARS } from "@/lib/mail/aiClient";
 import {
   applyTranslation,
   collectPassages,
   splitPassage,
   type Passage,
 } from "@/lib/mail/translationDom";
-import { escapeText, parseMarked, toBatches } from "@/lib/mail/translationMarkup";
-
-/** Envois courts : la traduction s'affiche au fur et à mesure. */
-const BATCH_CHARS = 3000;
-const BATCH_ITEMS = 40;
-const PARALLEL = 4;
-/** Borne le coût d'un clic (un très long message en compte 20 000 environ). */
-const MAX_CHARS = 60000;
+import { escapeText, parseMarked } from "@/lib/mail/translationMarkup";
 
 /**
  * Traduit le message ouvert à l'endroit même où il s'affiche. Rien n'est
@@ -108,31 +101,7 @@ export function useMessageTranslation({
       setActive(true);
     };
     const fetchAll = async (texts: string[]) => {
-      const queue = toBatches(
-        texts.filter((t) => !cache.has(t)),
-        BATCH_CHARS,
-        BATCH_ITEMS
-      );
-      const worker = async () => {
-        for (let batch = queue.shift(); batch && current(); batch = queue.shift()) {
-          try {
-            const { results } = await apiJson<{ results: (string | null)[] }>("/api/mail/ai", {
-              action: "translateSegments",
-              segments: batch,
-              targetLang: lang,
-            });
-            batch.forEach((source, i) => {
-              if (results[i]) cache.set(source, results[i]);
-            });
-            if (current()) show();
-          } catch (error) {
-            failure = error instanceof Error ? error.message : "Erreur de traduction";
-            // Le service ne répond pas : inutile d'insister sur la suite.
-            queue.length = 0;
-          }
-        }
-      };
-      await Promise.all(Array.from({ length: PARALLEL }, worker));
+      failure = await askAi("translate", texts, lang, cache, { active: current, onProgress: show });
     };
 
     setLoading(true);
