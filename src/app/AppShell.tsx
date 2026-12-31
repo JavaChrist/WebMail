@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { ThemeProvider } from "@/context/ThemeContext";
 import ServiceWorkerRegister from "./ServiceWorkerRegister";
 import AppTopBar from "@/components/AppTopBar";
+import UpdateModal from "@/components/system/UpdateModal";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -13,6 +14,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
       <ServiceWorkerRegister />
+      {/* Pas pendant une connexion ou une inscription : la saisie serait perdue. */}
+      {!isAuthPage && <UpdateModal />}
       {isAuthPage ? (
         // Pages d'authentification : aucune barre (rendu nu).
         children

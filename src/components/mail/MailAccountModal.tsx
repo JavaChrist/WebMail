@@ -12,6 +12,7 @@ import {
   PlugZap,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { auth } from "@/config/firebase";
 import type { MailAccount } from "@/types/mail";
 import {
@@ -61,6 +62,7 @@ export default function MailAccountModal({
 }: MailAccountModalProps) {
   const { isDarkMode } = useTheme();
   const [values, setValues] = useState<MailAccountFormValues>(empty);
+  useUnsavedWork(isOpen);
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);

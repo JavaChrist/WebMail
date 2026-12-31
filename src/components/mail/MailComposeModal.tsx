@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { useMail } from "@/context/MailContext";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { ComposeDraft } from "@/types/mail";
 import { apiJson } from "@/lib/mail/apiClient";
 import { MAX_ATTACHMENTS_BYTES, MAX_ATTACHMENTS_MB } from "@/lib/mail/constants";
@@ -80,6 +81,8 @@ export default function MailComposeModal() {
     saveDraft,
     discardDraft,
   } = useMail();
+
+  useUnsavedWork(!!composeDraft);
 
   const [sending, setSending] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
