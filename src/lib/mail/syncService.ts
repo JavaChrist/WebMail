@@ -14,7 +14,7 @@ import {
   SYSTEM_FOLDER_TYPES,
   resolveFolderTypeFromImap,
 } from "./constants";
-import { withImap, type OwnedAccount } from "./accountAccess";
+import { ConnectionLostError, withImap, type OwnedAccount } from "./accountAccess";
 import { ensureMailbox, loadServerFolders } from "./imapFolders";
 import { parseMessage, type ParsedMessage } from "./messageParser";
 import {
@@ -30,6 +30,8 @@ const MESSAGES = "mailMessages";
 
 /** Budget d'une passe : reste sous `maxDuration` (60 s) même avec un lot en cours. */
 const TIME_BUDGET_MS = 35_000;
+/** Au-delà, une session coupée n'est pas reprise dans la même requête. */
+const RETRY_WINDOW_MS = 28_000;
 /** Messages importés par dossier et par passe (nouveaux, puis historique). */
 const PER_FOLDER_LIMIT = 60;
 /** Messages téléchargés et analysés ensemble (borne la mémoire). */
@@ -265,11 +267,11 @@ async function findExisting(
 class AccountSync {
   synced = 0;
   removed = 0;
-  private readonly deadline = Date.now() + TIME_BUDGET_MS;
 
   constructor(
     private readonly client: ImapFlow,
-    private readonly account: OwnedAccount
+    private readonly account: OwnedAccount,
+    private readonly deadline: number
   ) {}
 
   private get outOfTime() {
@@ -656,5 +658,16 @@ class AccountSync {
 }
 
 export async function syncAccount(account: OwnedAccount): Promise<SyncResult> {
-  return withImap(account, (client) => new AccountSync(client, account).run());
+  const start = Date.now();
+  const attempt = (deadline: number) =>
+    withImap(account, (client) => new AccountSync(client, account, deadline).run());
+  try {
+    return await attempt(start + TIME_BUDGET_MS);
+  } catch (error) {
+    // Chaque étape reprend où elle en était : on peut relancer sans doublon,
+    // s'il reste assez de temps avant la limite de la requête.
+    const now = Date.now();
+    if (!(error instanceof ConnectionLostError) || now - start > RETRY_WINDOW_MS) throw error;
+    return attempt(Math.max(start + TIME_BUDGET_MS, now + 10_000));
+  }
 }
