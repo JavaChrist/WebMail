@@ -5,23 +5,26 @@ import { X } from "lucide-react";
 
 /**
  * Fenêtre de saisie au-dessus de la page. Échap ou un clic à côté ne la ferment
- * pas : une saisie commencée ne se perd que par un choix explicite.
+ * pas : une saisie commencée ne se perd que par un choix explicite. `dismissable` l'autorise pour une simple
+ * question, où renoncer ne perd rien.
  */
 export default function Modal({
   title,
   onClose,
   width = "sm:max-w-2xl",
   footer,
+  dismissable = false,
   children,
 }: {
   title: React.ReactNode;
   onClose: () => void;
   width?: string;
   footer?: React.ReactNode;
+  dismissable?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <Dialog open onClose={() => undefined} className="relative z-[120]">
+    <Dialog open onClose={() => dismissable && onClose()} className="relative z-[120]">
       <div className="fixed inset-0 bg-black/50" aria-hidden="true" />
       <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
         <Dialog.Panel

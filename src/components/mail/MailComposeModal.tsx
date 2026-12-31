@@ -43,6 +43,8 @@ import {
   plainTextToHtml,
 } from "@/lib/mail/text";
 import RichToolbar from "./RichToolbar";
+import SelectMenu from "@/components/SelectMenu";
+import { askConfirm, askText, showNotice } from "@/lib/dialogs";
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -240,7 +242,8 @@ export default function MailComposeModal() {
       }
       // La page du courrier est fermée : le message est gardé en brouillon.
       const kept = await saveDraft(job.draft);
-      window.alert(
+      showNotice(
+        "Message non envoyé",
         `« ${job.draft.subject || "(sans objet)"} » n'a pas pu être envoyé : ${reason}.` +
           (kept ? " Il est dans vos brouillons." : "")
       );
@@ -259,9 +262,9 @@ export default function MailComposeModal() {
   const outboxBar = (outbox.left !== null || outbox.sending) && (
     <div
       role="status"
-      className="fixed inset-x-3 bottom-[84px] z-[115] mx-auto flex min-h-[52px] max-w-[420px] items-center gap-2 rounded-xl bg-rail py-1.5 pl-4 pr-2 text-sm text-white shadow-2xl md:bottom-5"
+      className="fixed inset-x-3 bottom-[calc(150px+env(safe-area-inset-bottom))] z-[115] mx-auto flex min-h-[52px] max-w-[420px] items-center gap-2 rounded-xl bg-accent py-1.5 pl-4 pr-2 text-sm text-white shadow-2xl md:bottom-5"
     >
-      <span className="flex-1">
+      <span className="flex-1 whitespace-nowrap font-medium">
         {outbox.left !== null ? `Envoi dans ${outbox.left} s` : "Envoi…"}
       </span>
       {outbox.left !== null && (
@@ -269,9 +272,9 @@ export default function MailComposeModal() {
           <button
             type="button"
             onClick={outbox.sendNow}
-            className="min-h-[40px] rounded-lg px-3 hover:bg-rail-active"
+            className="min-h-[40px] whitespace-nowrap rounded-lg px-2 hover:bg-accent-strong sm:px-3 focus-visible:outline-white"
           >
-            Envoyer maintenant
+            Envoyer<span className="hidden sm:inline"> maintenant</span>
           </button>
           <button
             type="button"
@@ -306,9 +309,12 @@ export default function MailComposeModal() {
   const storeDraft = async () => {
     if (
       files.length > 0 &&
-      !window.confirm(
-        "Les fichiers joints ne sont pas conservés dans les brouillons : il faudra les ajouter de nouveau. Enregistrer sans eux ?"
-      )
+      !(await askConfirm({
+        title: "Enregistrer sans les fichiers joints ?",
+        message:
+          "Les brouillons ne conservent pas les fichiers joints : il faudra les ajouter de nouveau.",
+        confirmLabel: "Enregistrer",
+      }))
     ) {
       return;
     }
@@ -327,8 +333,18 @@ export default function MailComposeModal() {
     else reset();
   };
 
-  const handleDiscard = () => {
-    if (isDirty() && !window.confirm("Abandonner ce message sans l'enregistrer ?")) return;
+  const handleDiscard = async () => {
+    if (
+      isDirty() &&
+      !(await askConfirm({
+        title: "Abandonner ce message ?",
+        message: "Le texte et les fichiers joints ne seront pas enregistrés.",
+        confirmLabel: "Abandonner",
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
     reset();
   };
 
@@ -369,18 +385,23 @@ export default function MailComposeModal() {
       !files.length &&
       !forwarded.length &&
       mentionsAttachment(htmlToPlainText(composeDraft.body)) &&
-      !window.confirm(
-        "Le message parle d'une pièce jointe, mais aucun fichier n'est joint. Envoyer quand même ?"
-      )
+      !(await askConfirm({
+        title: "Envoyer sans pièce jointe ?",
+        message: "Le message parle d'une pièce jointe, mais aucun fichier n'est joint.",
+        confirmLabel: "Envoyer quand même",
+      }))
     ) {
       return;
     }
     if (
       mail.format !== "text" &&
       privateImages(editorRef.current?.innerHTML ?? "").length &&
-      !window.confirm(
-        "Une image du message (souvent dans la signature) ne s'affichera pas chez vos destinataires. Envoyer quand même ?"
-      )
+      !(await askConfirm({
+        title: "Envoyer avec une image invisible ?",
+        message:
+          "Une image du message, souvent dans la signature, ne s'affichera pas chez vos destinataires.",
+        confirmLabel: "Envoyer quand même",
+      }))
     ) {
       return;
     }
@@ -417,7 +438,11 @@ export default function MailComposeModal() {
     if (!el || !htmlToPlainText(writtenHtml(el))) {
       return showToast("Écrivez d'abord le texte du modèle", "error");
     }
-    const name = window.prompt("Nom du modèle :", composeDraft.subject)?.trim();
+    const name = await askText({
+      title: "Enregistrer comme modèle",
+      field: { label: "Nom du modèle", value: composeDraft.subject },
+      confirmLabel: "Enregistrer",
+    });
     if (!name) return;
     try {
       await saveSnippet({
@@ -582,17 +607,18 @@ export default function MailComposeModal() {
             <div className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
               {line(
                 "De",
-                <select
+                <SelectMenu
                   value={composeDraft.accountId}
                   onChange={(e) => updateDraft({ accountId: e.target.value })}
-                  className={`${inputClass} [&>option]:bg-surface`}
+                  className="min-h-[44px] bg-transparent text-sm text-ink outline-none"
+                  wrapClassName="flex-1"
                 >
                   {accounts.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.displayName} &lt;{account.email}&gt;
                     </option>
                   ))}
-                </select>
+                </SelectMenu>
               )}
               {line(
                 "À",
@@ -687,12 +713,13 @@ export default function MailComposeModal() {
                     </MenuItem>
                   </MenuItems>
                 </Menu>
-                <select
+                <SelectMenu
                   aria-label="Signature"
                   title="Signature"
                   value={signatures.some((x) => x.id === signatureId) ? signatureId : ""}
                   onChange={(e) => showSignature(e.target.value)}
-                  className="h-9 max-w-[190px] flex-none rounded-lg bg-transparent px-1.5 text-sm hover:bg-subtle [&>option]:bg-surface"
+                  className="h-9 rounded-lg bg-transparent px-1.5 text-sm hover:bg-subtle"
+                  wrapClassName="max-w-[190px] flex-none"
                 >
                   <option value="">Sans signature</option>
                   {signatures.map((x) => (
@@ -700,7 +727,7 @@ export default function MailComposeModal() {
                       {x.name}
                     </option>
                   ))}
-                </select>
+                </SelectMenu>
                 {mail.format === "text" && (
                   <span className="flex-none px-2 text-[13px] text-muted">Texte brut</span>
                 )}

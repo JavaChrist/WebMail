@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { auth } from "@/config/firebase";
-import { Search, Download, LayoutGrid, List, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Search, Download, LayoutGrid, List, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   deleteContact,
@@ -14,11 +14,13 @@ import {
 // Import des composants et types
 import ContactList from "@/components/contacts/ContactList";
 import ContactModal, { Contact } from "@/components/contacts/ContactModal";
+import Toast from "@/components/Toast";
+import SelectMenu from "@/components/SelectMenu";
 
 type SortField = "nom" | "prenom" | "email" | "entreprise" | "ville";
 type SortOrder = "asc" | "desc";
 
-interface Toast {
+interface ToastItem {
   id: number;
   message: string;
   type: "success" | "error";
@@ -34,7 +36,7 @@ export default function ContactsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [sortField, setSortField] = useState<SortField>("nom");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
@@ -188,9 +190,9 @@ export default function ContactsPage() {
               className="flex h-11 w-11 items-center justify-center rounded-[10px] hover:bg-surface"
               title={sortOrder === "asc" ? "Tri décroissant" : "Tri croissant"}
             >
-              {sortOrder === "asc" ? "↑" : "↓"}
+              {sortOrder === "asc" ? <ArrowUp size={18} /> : <ArrowDown size={18} />}
             </button>
-            <select
+            <SelectMenu
               value={sortField}
               onChange={(e) => setSortField(e.target.value as SortField)}
               className="min-h-[44px] rounded-[10px] bg-surface px-3 text-sm text-ink"
@@ -200,7 +202,7 @@ export default function ContactsPage() {
               <option value="email">Email</option>
               <option value="entreprise">Entreprise</option>
               <option value="ville">Ville</option>
-            </select>
+            </SelectMenu>
 
             <button
               onClick={handleExport}
@@ -278,16 +280,11 @@ export default function ContactsPage() {
       {/* Toasts */}
       <div className="fixed bottom-20 right-4 z-50 space-y-2 md:bottom-4">
         {toasts.map((toast) => (
-          <div
+          <Toast
             key={toast.id}
-            className={`px-4 py-2.5 rounded-lg text-sm shadow-lg ${
-              toast.type === "success"
-                ? "bg-rail text-white"
-                : "bg-red-600 text-white"
-            }`}
-          >
-            {toast.message}
-          </div>
+            message={toast.message}
+            error={toast.type === "error"}
+          />
         ))}
       </div>
     </div>

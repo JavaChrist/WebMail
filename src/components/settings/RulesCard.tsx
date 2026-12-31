@@ -39,6 +39,7 @@ import {
   SECONDARY_BUTTON,
   Toggle,
 } from "./ui";
+import SelectMenu from "@/components/SelectMenu";
 
 /** Messages de la réception examinés par « Appliquer maintenant ». */
 const APPLY_LIMIT = 300;
@@ -147,7 +148,7 @@ function RuleModal({
           </label>
           <label className="flex flex-[1_1_200px] flex-col gap-1.5 text-sm font-semibold">
             Boîte
-            <select
+            <SelectMenu
               value={values.accountId}
               // Les dossiers dépendent de la boîte : ils sont à choisir de nouveau.
               onChange={(e) =>
@@ -163,23 +164,24 @@ function RuleModal({
                   {a.email}
                 </option>
               ))}
-            </select>
+            </SelectMenu>
           </label>
         </div>
 
         <Group title="Conditions">
-          <select
+          <SelectMenu
             aria-label="Conditions à remplir"
             value={values.match}
             onChange={(e) => patch({ match: e.target.value as MailRule["match"] })}
-            className={`${FIELD} self-start`}
+            className={FIELD}
+            wrapClassName="self-start"
           >
             <option value="all">Toutes les conditions sont remplies</option>
             <option value="any">Au moins une condition est remplie</option>
-          </select>
+          </SelectMenu>
           {values.conditions.map((c, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl bg-subtle p-2.5">
-              <select
+              <SelectMenu
                 aria-label="Élément du message"
                 value={c.field}
                 onChange={(e) =>
@@ -188,40 +190,43 @@ function RuleModal({
                     value: e.target.value === "attachment" ? "oui" : c.field === "attachment" ? "" : c.value,
                   })
                 }
-                className={`${FIELD} flex-[1_1_150px]`}
+                className={FIELD}
+                wrapClassName="flex-[1_1_150px]"
               >
                 {entries(RULE_FIELDS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </SelectMenu>
               {c.field === "attachment" ? (
-                <select
+                <SelectMenu
                   aria-label="Présence d'une pièce jointe"
                   value={c.value}
                   onChange={(e) => setCondition(i, { value: e.target.value })}
-                  className={`${FIELD} flex-[2_1_200px]`}
+                  className={FIELD}
+                  wrapClassName="flex-[2_1_200px]"
                 >
                   <option value="oui">présente</option>
                   <option value="non">absente</option>
-                </select>
+                </SelectMenu>
               ) : (
                 <>
-                  <select
+                  <SelectMenu
                     aria-label="Comparaison"
                     value={c.op}
                     onChange={(e) =>
                       setCondition(i, { op: e.target.value as RuleCondition["op"] })
                     }
-                    className={`${FIELD} flex-[1_1_140px]`}
+                    className={FIELD}
+                    wrapClassName="flex-[1_1_140px]"
                   >
                     {entries(RULE_OPERATORS).map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>
                     ))}
-                  </select>
+                  </SelectMenu>
                   <input
                     type="text"
                     aria-label="Texte recherché"
@@ -254,24 +259,26 @@ function RuleModal({
         <Group title="Actions">
           {values.actions.map((a, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl bg-subtle p-2.5">
-              <select
+              <SelectMenu
                 aria-label="Action"
                 value={a.type}
                 onChange={(e) => setAction(i, { type: e.target.value as RuleAction["type"] })}
-                className={`${FIELD} flex-[1_1_180px]`}
+                className={FIELD}
+                wrapClassName="flex-[1_1_180px]"
               >
                 {entries(RULE_ACTIONS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </SelectMenu>
               {a.type === "move" && (
-                <select
+                <SelectMenu
                   aria-label="Dossier"
                   value={targets.some((t) => t.id === a.folderId) ? a.folderId : ""}
                   onChange={(e) => setAction(i, { folderId: e.target.value })}
-                  className={`${FIELD} min-w-0 flex-[2_1_200px]`}
+                  className={FIELD}
+                  wrapClassName="min-w-0 flex-[2_1_200px]"
                 >
                   <option value="" disabled>
                     Choisir un dossier
@@ -281,7 +288,7 @@ function RuleModal({
                       {f.name}
                     </option>
                   ))}
-                </select>
+                </SelectMenu>
               )}
               {remove("Retirer l'action", () =>
                 patch({ actions: values.actions.filter((_, x) => x !== i) })

@@ -24,8 +24,9 @@ import "../styles/calendar.css";
 import EventModal from "./EventModal";
 import { listEvents, PRIORITY_COLORS, type CalendarEvent } from "@/lib/events";
 import { useSettings } from "@/context/SettingsContext";
+import { showNotice } from "@/lib/dialogs";
 
-// 📌 Icônes et labels des catégories
+// Icônes et labels des catégories
 const categories = {
   meeting: { icon: Users, label: "Réunions" },
   task: { icon: CheckSquare, label: "Tâches" },
@@ -34,7 +35,7 @@ const categories = {
   other: { icon: FileText, label: "Autre" },
 } as const;
 
-// 📌 Localisation française
+// Localisation française
 const locales = { fr };
 const localizers = {
   0: makeLocalizer(0),
@@ -69,7 +70,7 @@ function timeRange({ start, end }: { start: Date; end: Date }): string {
   return `${format(start, pattern, { locale: fr })} - ${format(end, pattern, { locale: fr })}`;
 }
 
-// 📌 Traduction française complète
+// Traduction française complète
 const messages = {
   today: "Aujourd'hui",
   previous: "Précédent",
@@ -89,7 +90,7 @@ const messages = {
   showMore: (total: number) => `+ ${total} événement(s) supplémentaire(s)`,
 };
 
-// 📌 Formats personnalisés
+// Formats personnalisés
 const formats = {
   // La colonne donne déjà le jour : on ne le répète que s'il change.
   eventTimeRangeFormat: timeRange,
@@ -204,7 +205,7 @@ export default function MyCalendar() {
 
   const handleSelect = ({ start, end }: { start: Date; end: Date }) => {
     if (!isAuthenticated) {
-      alert("Vous devez être connecté pour créer un événement");
+      showNotice("Agenda", "Vous devez être connecté pour créer un événement");
       return;
     }
     setSelectedEvent(undefined);
@@ -214,7 +215,7 @@ export default function MyCalendar() {
 
   const handleEventClick = (event: CalendarEvent) => {
     if (!isAuthenticated) {
-      alert("Vous devez être connecté pour modifier un événement");
+      showNotice("Agenda", "Vous devez être connecté pour modifier un événement");
       return;
     }
     setSelectedEvent(event);
@@ -225,7 +226,7 @@ export default function MyCalendar() {
   const handleSaveEvent = async (eventData: CalendarEvent) => {
     if (!auth.currentUser) {
       console.error("Utilisateur non authentifié");
-      alert("Vous devez être connecté pour sauvegarder un événement");
+      showNotice("Agenda", "Vous devez être connecté pour sauvegarder un événement");
       return;
     }
 
@@ -248,14 +249,14 @@ export default function MyCalendar() {
       setIsModalOpen(false);
     } catch (error) {
       console.error("Erreur lors de la sauvegarde de l'événement:", error);
-      alert("Erreur lors de la sauvegarde de l'événement. Veuillez réessayer.");
+      showNotice("L'événement n'a pas été enregistré", "Veuillez réessayer.");
     }
   };
 
   const handleDeleteEvent = async (eventToDelete: CalendarEvent) => {
     if (!auth.currentUser) {
       console.error("Utilisateur non authentifié");
-      alert("Vous devez être connecté pour supprimer un événement");
+      showNotice("Agenda", "Vous devez être connecté pour supprimer un événement");
       return;
     }
 
@@ -265,7 +266,7 @@ export default function MyCalendar() {
       setIsModalOpen(false);
     } catch (error) {
       console.error("Erreur lors de la suppression de l'événement:", error);
-      alert("Erreur lors de la suppression de l'événement. Veuillez réessayer.");
+      showNotice("L'événement n'a pas été supprimé", "Veuillez réessayer.");
     }
   };
 

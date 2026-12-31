@@ -1,4 +1,4 @@
-"use client"; // ✅ Obligatoire pour `useEffect` et `useState`
+"use client"; // Obligatoire pour `useEffect` et `useState`
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";

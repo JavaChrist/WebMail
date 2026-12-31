@@ -9,6 +9,7 @@ import MailMessageList from "./MailMessageList";
 import MailMessageView from "./MailMessageView";
 import MailComposeModal from "./MailComposeModal";
 import MailSearchResults from "./MailSearchResults";
+import Toast from "@/components/Toast";
 
 /**
  * Classes de la liste et du message selon la disposition. Sur un écran étroit,
@@ -102,14 +103,11 @@ export default function MailLayout() {
       <MailComposeModal />
 
       {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-20 right-4 z-[110] rounded-lg px-4 py-2.5 text-sm text-white shadow-lg md:bottom-4 ${
-            toast.type === "success" ? "bg-rail" : "bg-red-600"
-          }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          error={toast.type === "error"}
+          className="fixed bottom-[calc(150px+env(safe-area-inset-bottom))] right-4 z-[110] md:bottom-4"
+        />
       )}
     </div>
   );

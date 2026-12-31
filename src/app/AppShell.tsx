@@ -7,6 +7,7 @@ import ServiceWorkerRegister from "./ServiceWorkerRegister";
 import AppRail from "@/components/AppRail";
 import SettingsDialog from "@/components/settings/SettingsDialog";
 import UpdateModal from "@/components/system/UpdateModal";
+import DialogHost from "@/components/DialogHost";
 
 /** Pages rendues seules : redirection de départ et authentification. */
 const BARE_PAGES = ["/", "/login", "/register"];
@@ -34,6 +35,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </Suspense>
         </div>
       )}
+      <DialogHost />
     </SettingsProvider>
   );
 }

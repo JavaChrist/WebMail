@@ -1,4 +1,5 @@
 import { ChevronRight, Info } from "lucide-react";
+import SelectMenu from "@/components/SelectMenu";
 
 /** Éléments communs aux rubriques des réglages. */
 
@@ -133,7 +134,7 @@ export function Select<T extends string | number>({
   return (
     <label className="flex max-w-[320px] flex-[1_1_200px] flex-col gap-1.5 text-sm font-semibold">
       {label}
-      <select
+      <SelectMenu
         value={String(value)}
         onChange={(e) => {
           const choice = choices.find((c) => String(c.value) === e.target.value);
@@ -146,7 +147,7 @@ export function Select<T extends string | number>({
             {c.label}
           </option>
         ))}
-      </select>
+      </SelectMenu>
     </label>
   );
 }

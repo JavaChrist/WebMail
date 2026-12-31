@@ -28,6 +28,7 @@ import {
   switchSettings,
 } from "@/lib/settingsLink";
 import { SECTIONS, type SectionId, type SectionProps } from "@/components/settings/sections";
+import Toast from "@/components/Toast";
 
 const normalize = (text: string) =>
   text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -209,14 +210,11 @@ function SettingsWindow({ requested }: { requested: string }) {
         {/* Sur la page : visible aussi par-dessus une fiche ouverte. */}
         {toast &&
           createPortal(
-          <div
-            role="status"
-            className={`fixed right-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-[310] md:bottom-5 md:top-auto rounded-lg px-4 py-2.5 text-sm text-white shadow-lg ${
-              toast.error ? "bg-red-600" : "bg-rail"
-            }`}
-          >
-            {toast.message}
-          </div>,
+          <Toast
+            message={toast.message}
+            error={toast.error}
+            className="fixed right-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-[310] md:bottom-5 md:top-auto"
+          />,
           document.body
         )}
       </div>

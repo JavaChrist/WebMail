@@ -50,14 +50,14 @@ function createFirebaseAdminApp() {
   }
 
   try {
-    console.log("🔑 Initialisation Firebase Admin...");
+    console.log("Initialisation Firebase Admin...");
 
     // PRIORITE au fichier de cle de service local s'il est present (dev).
     // C'est le credential historiquement valide ; les variables d'env servent
     // de fallback (notamment sur Vercel ou le fichier est absent).
     const local = loadLocalServiceAccount();
     if (local) {
-      console.log("📁 Utilisation de la clé de service locale");
+      console.log("Utilisation de la clé de service locale");
       const app = initializeApp({
         credential: cert({
           projectId: local.projectId,
@@ -67,7 +67,7 @@ function createFirebaseAdminApp() {
         storageBucket: `${local.projectId}.appspot.com`,
       });
 
-      console.log("✅ Firebase Admin initialisé avec clé de service locale");
+      console.log("Firebase Admin initialisé avec clé de service locale");
       return app;
     }
 
@@ -76,7 +76,7 @@ function createFirebaseAdminApp() {
       process.env.FIREBASE_ADMIN_CLIENT_EMAIL &&
       process.env.FIREBASE_ADMIN_PRIVATE_KEY) {
 
-      console.log("📋 Utilisation des variables d'environnement");
+      console.log("Utilisation des variables d'environnement");
       const app = initializeApp({
         credential: cert({
           projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
@@ -86,24 +86,24 @@ function createFirebaseAdminApp() {
         storageBucket: `${process.env.FIREBASE_ADMIN_PROJECT_ID}.appspot.com`,
       });
 
-      console.log("✅ Firebase Admin initialisé avec variables d'environnement");
+      console.log("Firebase Admin initialisé avec variables d'environnement");
       return app;
     }
 
     // Configuration par défaut (ne fonctionnera qu'en développement avec Firebase Auth)
-    console.log("🔄 Configuration par défaut (authentification requise)");
+    console.log("Configuration par défaut (authentification requise)");
     const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
     const app = initializeApp({
       projectId,
       storageBucket: `${projectId}.appspot.com`,
     });
 
-    console.log("⚠️ Firebase Admin initialisé sans credentials - fonctionnalités limitées");
+    console.log("Firebase Admin initialisé sans credentials - fonctionnalités limitées");
     return app;
 
   } catch (error) {
-    console.error("❌ Erreur critique lors de l'initialisation Firebase Admin:", error);
-    console.log("📖 Consultez FIREBASE_SETUP.md pour la configuration");
+    console.error("Erreur critique lors de l'initialisation Firebase Admin:", error);
+    console.log("Consultez FIREBASE_SETUP.md pour la configuration");
     throw error;
   }
 }
