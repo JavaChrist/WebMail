@@ -11,6 +11,7 @@ import {
 import { DEFAULT_ACCOUNT_COLOR } from "@/lib/mail/constants";
 import { encryptPassword } from "@/lib/mail/crypto";
 import { resolveMailHost } from "@/lib/mail/netGuard";
+import { SYNC_STATE } from "@/lib/mail/syncLock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -112,6 +113,7 @@ export async function DELETE(request: Request) {
     }
     const messages = await deleteByAccount("mailMessages", id);
     const folders = await deleteByAccount("mailFolders", id);
+    await adminDb.collection(SYNC_STATE).doc(id).delete();
     await ref.delete();
     return NextResponse.json({ messages, folders });
   } catch (error) {

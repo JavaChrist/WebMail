@@ -16,6 +16,7 @@ import CalendarSection from "@/components/settings/CalendarSection";
 import ContactsSection from "@/components/settings/ContactsSection";
 import GeneralSection from "@/components/settings/GeneralSection";
 import MailSection from "@/components/settings/MailSection";
+import NotificationsSection from "@/components/settings/NotificationsSection";
 import SecuritySection from "@/components/settings/SecuritySection";
 import SpamSection from "@/components/settings/SpamSection";
 import IconTile from "@/components/settings/IconTile";
@@ -113,6 +114,7 @@ function SettingsWindow({ requested }: { requested: string }) {
     comptes: (
       <AccountsSection {...props} editAccountId={editAccountId} onEditHandled={clearEdit} />
     ),
+    notifications: <NotificationsSection {...props} />,
     ia: <AiSection {...props} />,
     courrier: <MailSection {...props} />,
     spam: <SpamSection {...props} />,

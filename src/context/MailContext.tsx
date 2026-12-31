@@ -29,7 +29,7 @@ import { useSettings } from "@/context/SettingsContext";
 import { useMailSearch } from "@/hooks/mail/useMailSearch";
 import { apiJson } from "@/lib/mail/apiClient";
 import type { Settings } from "@/lib/settings";
-import { MESSAGES_EVENT } from "@/lib/settingsLink";
+import { MESSAGES_EVENT, OPEN_MESSAGE_EVENT } from "@/lib/settingsLink";
 import { addBlockedSender } from "@/lib/mail/accountService";
 import { buildFromDraft, buildReply, parseMailto, type ReplyMode } from "@/lib/mail/compose";
 import { listsSender } from "@/lib/mail/rules";
@@ -773,11 +773,19 @@ export function MailProvider({
 
   // ---------- Ouverture depuis un lien ----------
 
-  const initialRef = useRef(initialMessageId ?? null);
+  const [linkedId, setLinkedId] = useState(initialMessageId ?? null);
   useEffect(() => {
-    const id = initialRef.current;
+    const onOpen = (event: Event) => {
+      setSearchTerm("");
+      setLinkedId((event as CustomEvent<string>).detail);
+    };
+    window.addEventListener(OPEN_MESSAGE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_MESSAGE_EVENT, onOpen);
+  }, []);
+  useEffect(() => {
+    const id = linkedId;
     if (!id || !activeAccountId || !folders.length) return;
-    initialRef.current = null;
+    setLinkedId(null);
     getMessage(id)
       .then((message) => {
         if (!message) return showToast("Message introuvable", "error");
@@ -800,6 +808,7 @@ export function MailProvider({
     accountIds,
     activeAccountId,
     folders,
+    linkedId,
     markReadMode,
     openMessage,
     selectAccount,

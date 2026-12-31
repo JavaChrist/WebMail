@@ -13,6 +13,7 @@ describe("dépendances serveur", () => {
     "mailparser",
     "nodemailer",
     "crypto-js",
+    "web-push",
   ])("%s se charge comme sur Vercel", (name) => {
     expect(() =>
       execFileSync(

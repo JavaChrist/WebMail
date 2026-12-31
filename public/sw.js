@@ -1,6 +1,6 @@
 /* Service worker minimal (PWA) — cache du shell + offline basique.
    N'intercepte JAMAIS /api/* ni les origines externes (Firebase, OpenAI/Anthropic…). */
-const CACHE = "webmail-shell-v8";
+const CACHE = "webmail-shell-v9";
 const SHELL = ["/", "/icone/app-icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -61,4 +61,44 @@ self.addEventListener("fetch", (event) => {
       })
     );
   }
+});
+
+// Notifications : contenu préparé par `src/lib/mail/notification.ts`.
+const openWindows = () =>
+  self.clients.matchAll({ type: "window", includeUncontrolled: true });
+
+self.addEventListener("push", (event) => {
+  let notice = {};
+  try {
+    notice = event.data.json();
+  } catch {
+    /* contenu illisible : le navigateur exige quand même une notification */
+  }
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(notice.title || "Nouvel email", {
+        body: notice.body || "",
+        tag: notice.tag || "webmail",
+        icon: "/icone/app-icon-192.png",
+        data: { url: notice.url || "/email", messageId: notice.messageId },
+      }),
+      openWindows().then((windows) =>
+        windows.forEach((w) => w.postMessage({ type: "new-mail" }))
+      ),
+    ])
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const { url, messageId } = event.notification.data || {};
+  event.waitUntil(
+    openWindows().then(async (windows) => {
+      const open = windows.find((w) => w.focused) || windows[0];
+      if (!open) return self.clients.openWindow(url || "/email");
+      // Sans recharger la page : un message en cours d'écriture serait perdu.
+      await open.focus().catch(() => undefined);
+      open.postMessage({ type: "open-message", messageId });
+    })
+  );
 });
