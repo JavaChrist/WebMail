@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Paperclip,
+  Sparkles,
   RefreshCw,
   Inbox,
   Star,
@@ -20,6 +21,7 @@ import {
 import { format, isThisWeek, isToday, isYesterday } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useMail } from "@/context/MailContext";
+import { useSettings } from "@/context/SettingsContext";
 import { readStyle } from "./readStyle";
 import type { MailMessage } from "@/types/mail";
 import Checkbox from "./Checkbox";
@@ -66,6 +68,7 @@ export default function MailMessageList() {
     blockSender,
   } = useMail();
 
+  const { ai } = useSettings().settings;
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [loadingMore, setLoadingMore] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -271,7 +274,18 @@ export default function MailMessageList() {
                       {message.hasAttachments && (
                         <Paperclip size={13} className="flex-none" aria-label="Pièce jointe" />
                       )}
-                      <span className="truncate">{message.snippet}</span>
+                      {ai.enabled && ai.summaryInList && message.summary ? (
+                        <>
+                          <Sparkles
+                            size={13}
+                            aria-label="Résumé"
+                            className="flex-none self-start mt-0.5 text-accent-text"
+                          />
+                          <span className="line-clamp-2">{message.summary.text}</span>
+                        </>
+                      ) : (
+                        <span className="truncate">{message.snippet}</span>
+                      )}
                     </span>
                   </button>
 

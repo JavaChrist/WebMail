@@ -85,6 +85,15 @@ export interface MailFolder {
   updatedAt: Date;
 }
 
+export type SummaryLength = "short" | "standard" | "detailed";
+
+/** Résumé écrit par l'assistant IA, gardé avec le message. */
+export interface MailSummary {
+  text: string;
+  length: SummaryLength;
+  lang: string;
+}
+
 export interface MailMessage {
   id: string;
   userId: string;
@@ -101,6 +110,7 @@ export interface MailMessage {
   bcc?: MailAddress[];
   subject: string;
   snippet?: string;
+  summary?: MailSummary;
   contentHtml?: string;
   contentText?: string;
   timestamp: Date;

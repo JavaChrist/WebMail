@@ -113,7 +113,7 @@ function SettingsWindow({ requested }: { requested: string }) {
     comptes: (
       <AccountsSection {...props} editAccountId={editAccountId} onEditHandled={clearEdit} />
     ),
-    ia: <AiSection />,
+    ia: <AiSection {...props} />,
     courrier: <MailSection {...props} />,
     spam: <SpamSection {...props} />,
     agenda: <CalendarSection />,

@@ -37,6 +37,7 @@ import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
 import MailConfirmModal from "./MailConfirmModal";
 import MailBody from "./MailBody";
+import MailSummaryBox from "./MailSummaryBox";
 import { apiFetch } from "@/lib/mail/apiClient";
 import { addressLabel, type ReplyMode } from "@/lib/mail/compose";
 import { saveBlob } from "@/lib/download";
@@ -308,6 +309,12 @@ export default function MailMessageView() {
             </span>
           </div>
         </div>
+
+        {aiEnabled && !message.isDraft && (
+          <div className="flex flex-col px-4 pt-4 sm:px-8">
+            <MailSummaryBox message={message} />
+          </div>
+        )}
 
         {(translation.active || translation.loading) && (
           <div className="px-4 pt-5 sm:px-8">

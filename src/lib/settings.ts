@@ -100,6 +100,10 @@ const RULES = {
     targetLang: oneOf([
       "français", "anglais", "espagnol", "allemand", "italien", "portugais",
     ] as const),
+    summaryAuto: flag,
+    summaryInList: flag,
+    summaryLength: oneOf(["short", "standard", "detailed"] as const),
+    summaryExcluded: texts(500),
   },
   calendar: {
     step: oneOf([15, 30, 60] as const),
@@ -158,7 +162,14 @@ export const DEFAULT_SETTINGS: Settings = {
     deleteForever: false,
     forwardMode: "inline",
   },
-  ai: { enabled: true, targetLang: "français" },
+  ai: {
+    enabled: true,
+    targetLang: "français",
+    summaryAuto: false,
+    summaryInList: true,
+    summaryLength: "short",
+    summaryExcluded: [],
+  },
   calendar: {
     step: 30,
     view: "week",
