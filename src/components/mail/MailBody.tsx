@@ -15,7 +15,16 @@ const BAR_BUTTON =
  * ses styles ne peuvent pas déborder sur l'application. À monter avec
  * `key={message.id}` pour repartir images bloquées à chaque message.
  */
-export default function MailBody({ message }: { message: MailMessage }) {
+export default function MailBody({
+  message,
+  frameRef,
+  onFrameLoad,
+}: {
+  message: MailMessage;
+  /** Cadre du message, pour le traduire sur place. */
+  frameRef?: React.Ref<HTMLIFrameElement>;
+  onFrameLoad?: () => void;
+}) {
   const { settings, update } = useSettings();
   const { plainText, remoteImages, imageSenders } = settings.mail;
   const sender = message.from.email.trim().toLowerCase();
@@ -86,10 +95,14 @@ export default function MailBody({ message }: { message: MailMessage }) {
         </div>
       )}
       <iframe
+        ref={frameRef}
         title="Contenu du message"
         sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         srcDoc={document}
-        onLoad={(e) => fitHeight(e.currentTarget)}
+        onLoad={(e) => {
+          fitHeight(e.currentTarget);
+          onFrameLoad?.();
+        }}
         style={{ height }}
         className="w-full rounded-lg bg-white border-0"
       />
