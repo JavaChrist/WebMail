@@ -89,9 +89,25 @@ export function buildReply(
   mode: ReplyMode,
   mailboxes: OwnMailbox[],
   /** Reprend le message d'origine dans une réponse (toujours dans un transfert). */
-  quoteOriginal = true
+  quoteOriginal = true,
+  /** Transfert : joint le message entier au lieu de le reprendre dans le corps. */
+  forwardWhole = false
 ): ComposePrefill {
   const forward = mode === "forward";
+  if (forward && forwardWhole) {
+    return {
+      accountId: message.accountId,
+      to: "",
+      cc: "",
+      subject: prefixSubject(message.subject, true),
+      body: "",
+      forwardMessageId: message.id,
+      forwardWhole: true,
+      forwardAttachments: [
+        { filename: `${message.subject || "message"}.eml`, contentType: "message/rfc822", size: 0, index: 0 },
+      ],
+    };
+  }
   const date = format(message.timestamp, "d MMMM yyyy 'à' HH:mm", { locale: fr });
   const text = message.contentText || htmlToPlainText(message.contentHtml ?? "");
   const lines = [
@@ -143,6 +159,39 @@ export function buildFromDraft(message: MailMessage): ComposePrefill {
     draftMessageId: message.id,
     keepBody: true,
     replyToMessageId: message.replyToMessageId ?? undefined,
-    ...(source ? { forwardMessageId: source, forwardAttachments: files } : {}),
+    ...(source
+      ? {
+          forwardMessageId: source,
+          forwardAttachments: files,
+          forwardWhole: !!message.forwardMessageId && !!message.forwardWhole,
+        }
+      : {}),
+  };
+}
+
+/** Lien « mailto:a@x.fr?subject=…&body=… » : seuls des champs connus sont repris. */
+export function parseMailto(link: string): ComposePrefill {
+  const match = /^mailto:([^?]*)\??(.*)$/i.exec(link.trim());
+  if (!match) return {};
+  const decode = (value: string) => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  // Pas URLSearchParams : dans un mailto, « + » est un vrai signe plus.
+  const fields = new Map(
+    match[2].split("&").map((part) => {
+      const at = part.indexOf("=");
+      return [part.slice(0, at).toLowerCase(), decode(part.slice(at + 1))] as const;
+    })
+  );
+  const line = (value = "") => value.replace(/[\r\n]+/g, " ").trim();
+  return {
+    to: [line(decode(match[1])), line(fields.get("to"))].filter(Boolean).join(", "),
+    cc: line(fields.get("cc")),
+    subject: line(fields.get("subject")),
+    body: plainTextToHtml(fields.get("body") ?? ""),
   };
 }

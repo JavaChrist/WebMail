@@ -6,6 +6,8 @@ import { getFoldersByAccount } from "@/lib/mail/folderService";
 import { FONTS, FONT_SIZES, type Settings } from "@/lib/settings";
 import type { MailFolder } from "@/types/mail";
 import type { SectionProps } from "./sections";
+import AdvancedCard from "./AdvancedCard";
+import RulesCard from "./RulesCard";
 import { SignaturesCard, TemplatesCard } from "./SnippetCards";
 import { Card, FIELD, Group, LINK_BUTTON, Radios, Select, Toggle } from "./ui";
 
@@ -226,6 +228,8 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
 
       <TemplatesCard showToast={showToast} />
 
+      <RulesCard accounts={accounts} folders={folders} showToast={showToast} />
+
       <Card title="Dossiers" description="Choisir les dossiers affichés">
         {accounts.map((a) => (
           <Group key={a.id} title={a.displayName}>
@@ -248,6 +252,8 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
           Un dossier masqué continue de recevoir ses messages.
         </p>
       </Card>
+
+      <AdvancedCard showToast={showToast} />
     </>
   );
 }

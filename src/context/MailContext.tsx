@@ -27,8 +27,10 @@ import { useSettings } from "@/context/SettingsContext";
 import { useMailSearch } from "@/hooks/mail/useMailSearch";
 import { apiJson } from "@/lib/mail/apiClient";
 import type { Settings } from "@/lib/settings";
+import { MESSAGES_EVENT } from "@/lib/settingsLink";
 import { addBlockedSender } from "@/lib/mail/accountService";
-import { buildFromDraft, buildReply, type ReplyMode } from "@/lib/mail/compose";
+import { buildFromDraft, buildReply, parseMailto, type ReplyMode } from "@/lib/mail/compose";
+import { listsSender } from "@/lib/mail/rules";
 import { filterMessages, neighbour, type ListFilter } from "@/lib/mail/listFilter";
 import type { MessageAction } from "@/lib/mail/messageActions";
 import {
@@ -113,6 +115,7 @@ interface MailContextValue {
   archiveMessage: (targets: Targets) => Promise<void>;
   trashMessage: (targets: Targets) => Promise<void>;
   spamMessage: (targets: Targets) => Promise<void>;
+  notSpam: (message: MailMessage) => Promise<void>;
   blockSender: (message: MailMessage) => Promise<void>;
   emptyTrash: (accountId: string) => Promise<void>;
   countFolderMessages: (folderId: string) => Promise<number>;
@@ -158,16 +161,27 @@ interface MailProviderProps {
   initialMessageId?: string | null;
   /** Adresse à qui écrire au chargement (lien « /email?to=… »). */
   initialRecipient?: string | null;
+  /** Lien d'adresse d'un autre site (« mailto:… »), confié à WebMail. */
+  initialMailto?: string | null;
 }
 
 export function MailProvider({
   children,
   initialMessageId,
   initialRecipient,
+  initialMailto,
 }: MailProviderProps) {
   const { settings, update: updateSettings } = useSettings();
-  const { layout: viewMode, markRead: markReadMode, afterDelete, quoteOriginal } =
-    settings.mail;
+  const {
+    layout: viewMode,
+    markRead: markReadMode,
+    afterDelete,
+    quoteOriginal,
+    forwardMode,
+    alwaysBcc,
+    deleteForever,
+    safeSenders,
+  } = settings.mail;
   const {
     accounts,
     activeAccount,
@@ -483,19 +497,31 @@ export function MailProvider({
     [moveToType]
   );
 
-  /** Corbeille, ou suppression définitive si le message y est déjà. */
+  /** Corbeille ; définitif si le message y est déjà ou si le réglage le demande. */
   const trashMessage = useCallback(
     async (targets: Targets) => {
       const list = toList(targets);
-      const permanent = list.every(
-        (m) => folderMap[m.primaryFolderId]?.folderType === "trash"
-      );
+      const permanent =
+        deleteForever ||
+        list.every((m) => folderMap[m.primaryFolderId]?.folderType === "trash");
       if (!permanent) return moveToType(list, "trash");
       const label = list.length > 1 ? `ces ${list.length} messages` : "ce message";
       if (!window.confirm(`Supprimer définitivement ${label} ?`)) return;
       if (await act(list, "delete")) showToast("Supprimé définitivement");
     },
-    [act, folderMap, moveToType, showToast]
+    [act, deleteForever, folderMap, moveToType, showToast]
+  );
+
+  /** Remet en réception, et fait confiance à l'expéditeur pour la suite. */
+  const notSpam = useCallback(
+    async (message: MailMessage) => {
+      const email = message.from.email.trim().toLowerCase();
+      if (email && !listsSender(safeSenders, email)) {
+        updateSettings("mail", { safeSenders: [...safeSenders, email] });
+      }
+      await moveToType(message, "inbox");
+    },
+    [moveToType, safeSenders, updateSettings]
   );
 
   const blockSender = useCallback(
@@ -503,6 +529,11 @@ export function MailProvider({
       const email = message.from.email.trim();
       try {
         if (email) await addBlockedSender(message.accountId, email);
+        // La liste sûre l'emporterait : l'adresse n'y reste pas.
+        const address = email.toLowerCase();
+        if (safeSenders.includes(address)) {
+          updateSettings("mail", { safeSenders: safeSenders.filter((x) => x !== address) });
+        }
         await spamMessage(message);
         await reloadAccounts();
         if (email) showToast(`Expéditeur bloqué : ${email}`);
@@ -510,7 +541,7 @@ export function MailProvider({
         showError(error, "Blocage non enregistré");
       }
     },
-    [spamMessage, reloadAccounts, showToast, showError]
+    [spamMessage, reloadAccounts, safeSenders, updateSettings, showToast, showError]
   );
 
   const emptyTrash = useCallback(
@@ -538,9 +569,13 @@ export function MailProvider({
         showToast("Aucun compte email configuré", "error");
         return;
       }
-      startCompose(activeAccountId, prefill);
+      startCompose(
+        activeAccountId,
+        // Visible dans le message : on peut le retirer avant l'envoi.
+        alwaysBcc && !prefill?.keepBody ? { bcc: alwaysBcc, ...prefill } : prefill
+      );
     },
-    [activeAccountId, startCompose, showToast]
+    [activeAccountId, alwaysBcc, startCompose, showToast]
   );
 
   const openDraft = useCallback(
@@ -550,8 +585,8 @@ export function MailProvider({
 
   const openReply = useCallback(
     (message: MailMessage, mode: ReplyMode) =>
-      openCompose(buildReply(message, mode, accounts, quoteOriginal)),
-    [accounts, openCompose, quoteOriginal]
+      openCompose(buildReply(message, mode, accounts, quoteOriginal, forwardMode === "attachment")),
+    [accounts, openCompose, quoteOriginal, forwardMode]
   );
 
   const saveDraft = useCallback(async (failed?: ComposeDraft) => {
@@ -614,6 +649,15 @@ export function MailProvider({
   useEffect(() => {
     reloadMessagesRef.current = reloadMessages;
   }, [reloadMessages]);
+
+  useEffect(() => {
+    const onMoved = () => {
+      reloadMessagesRef.current();
+      accountIds.forEach((id) => reloadFolders(id));
+    };
+    window.addEventListener(MESSAGES_EVENT, onMoved);
+    return () => window.removeEventListener(MESSAGES_EVENT, onMoved);
+  }, [accountIds, reloadFolders]);
 
   /** Relève les comptes l'un après l'autre ; un compte en échec n'arrête pas les autres. */
   const runSync = useCallback(
@@ -735,12 +779,14 @@ export function MailProvider({
     showToast,
   ]);
 
-  const recipientRef = useRef(initialRecipient ?? null);
+  const prefillRef = useRef<ComposePrefill | null>(
+    initialMailto ? parseMailto(initialMailto) : initialRecipient ? { to: initialRecipient } : null
+  );
   useEffect(() => {
-    const to = recipientRef.current;
-    if (!to || !activeAccountId) return;
-    recipientRef.current = null;
-    openCompose({ to });
+    const prefill = prefillRef.current;
+    if (!prefill || !activeAccountId) return;
+    prefillRef.current = null;
+    openCompose(prefill);
   }, [activeAccountId, openCompose]);
 
   const value: MailContextValue = {
@@ -797,6 +843,7 @@ export function MailProvider({
     archiveMessage,
     trashMessage,
     spamMessage,
+    notSpam,
     blockSender,
     emptyTrash,
     countFolderMessages: countMessages,

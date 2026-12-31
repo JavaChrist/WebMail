@@ -8,6 +8,7 @@ import {
   Archive,
   Trash2,
   ShieldAlert,
+  ShieldCheck,
   Reply,
   ReplyAll,
   Forward,
@@ -62,6 +63,7 @@ export default function MailMessageView() {
     archiveMessage,
     trashMessage,
     spamMessage,
+    notSpam,
     openReply,
     closeMessage,
     openNeighbour,
@@ -100,6 +102,8 @@ export default function MailMessageView() {
   }
 
   const message = selectedMessage;
+  const inSpam =
+    !!selectedMessage && folderMap[selectedMessage.primaryFolderId]?.folderType === "spam";
   // Une traduction arrivée après un changement de message ne s'affiche pas.
   const translation = translated?.id === message.id ? translated : null;
 
@@ -233,11 +237,11 @@ export default function MailMessageView() {
           "hover:text-red-500"
         )}
         {actionBtn(
-          () => spamMessage(message),
-          "Signaler comme spam",
-          <ShieldAlert size={19} />,
+          () => (inSpam ? notSpam(message) : spamMessage(message)),
+          inSpam ? "Ce n'est pas un spam" : "Signaler comme spam",
+          inSpam ? <ShieldCheck size={19} /> : <ShieldAlert size={19} />,
           // Sur téléphone : menu « Plus d'actions », Déplacer vers Spam.
-          "hidden sm:flex"
+          inSpam ? "" : "hidden sm:flex"
         )}
         {actionBtn(
           () => markRead(message, !message.read),

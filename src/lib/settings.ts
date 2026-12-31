@@ -1,4 +1,6 @@
 /** Réglages de l'application : valeurs permises, valeurs par défaut, contrôle. */
+import { readRules } from "./mail/rules";
+import { isValidEmail } from "./mail/text";
 
 export const ACCENTS = {
   orange: "#C2410C",
@@ -51,6 +53,9 @@ const days: Rule<number[]> = (value) =>
 const hexColor: Rule<string> = (value) =>
   typeof value === "string" && /^(#[0-9a-f]{6})?$/i.test(value) ? value : undefined;
 
+const optionalEmail: Rule<string> = (value) =>
+  value === "" || (typeof value === "string" && isValidEmail(value)) ? value : undefined;
+
 /** Polices présentes sur presque tous les appareils ; "" laisse celle du destinataire. */
 export const FONTS = [
   "", "Arial", "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Times New Roman",
@@ -84,6 +89,11 @@ const RULES = {
     fontSize: oneOf(FONT_SIZES),
     fontColor: hexColor,
     sendDelay: oneOf([0, 5, 10] as const),
+    rules: readRules,
+    safeSenders: texts(500),
+    alwaysBcc: optionalEmail,
+    deleteForever: flag,
+    forwardMode: oneOf(["inline", "attachment"] as const),
   },
   ai: {
     enabled: flag,
@@ -142,6 +152,11 @@ export const DEFAULT_SETTINGS: Settings = {
     fontSize: 0,
     fontColor: "",
     sendDelay: 0,
+    rules: [],
+    safeSenders: [],
+    alwaysBcc: "",
+    deleteForever: false,
+    forwardMode: "inline",
   },
   ai: { enabled: true, targetLang: "français" },
   calendar: {

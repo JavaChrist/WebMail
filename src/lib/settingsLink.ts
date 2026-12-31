@@ -41,3 +41,5 @@ export function closeSettings() {
 
 /** Prévient le courrier qu'un compte a changé dans les réglages. */
 export const ACCOUNTS_EVENT = "webmail:accounts";
+/** Prévient le courrier que des messages ont été déplacés dans les réglages. */
+export const MESSAGES_EVENT = "webmail:messages";
