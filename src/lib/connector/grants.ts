@@ -4,18 +4,19 @@ import { adminAuth, adminDb } from "@/config/firebase-admin";
 import { ApiError, isAllowed } from "@/lib/mail/apiAuth";
 import type { AuthorizeRequest } from "./authorizeRequest";
 import { OAuthError } from "./http";
-import { toParis } from "./dates";
 import {
+  readProfile,
   readRights,
   type Access,
   type Connection,
   type ConnectionKind,
+  type Profile,
   type Right,
 } from "./rights";
 import { readToken, sha256, signToken } from "./tokens";
 
 /** Réservés au serveur : `firestore.rules` en refuse l'accès au navigateur. */
-const grants = () => adminDb.collection("connectorGrants");
+export const grants = () => adminDb.collection("connectorGrants");
 const codes = () => adminDb.collection("connectorCodes");
 
 const CODE_TTL_MS = 2 * 60_000;
@@ -24,8 +25,8 @@ const ACCESS_TTL_S = 3600;
 const IDLE_MS = 90 * 86_400_000;
 /** L'assistant peut redemander un renouvellement dont la réponse s'est perdue. */
 const REFRESH_GRACE_MS = 60_000;
-/** Dernière utilisation et état du compte : relus au plus une fois par heure. */
-const RECHECK_MS = 3_600_000;
+/** La dernière utilisation est notée au plus une fois par heure. */
+const SEEN_MS = 3_600_000;
 const MAX_CONNECTIONS = 20;
 
 const millis = (value: unknown) => (value instanceof Timestamp ? value.toMillis() : 0);
@@ -34,13 +35,24 @@ const kindOf = (data: DocumentData): ConnectionKind => (data.kind === "key" ? "k
 const isIdle = (data: DocumentData) =>
   kindOf(data) === "oauth" && Date.now() - lastSeen(data) > IDLE_MS;
 
-/** Accès enregistrés. Sans choix enregistré, un assistant personnel n'a aucune boîte. */
-function accessOf(data: DocumentData): Access {
-  const kind = kindOf(data);
+/** Actions qui atteignent des tiers : coupées tant que le serveur ne les permet pas. */
+const GUARDED: Right[] = ["send", "documents"];
+
+/** Droits fermés pour tous les assistants, sauf `CONNECTOR_ACTIONS=send,documents`. */
+export function lockedRights(): Right[] {
+  const open = (process.env.CONNECTOR_ACTIONS ?? "").split(",").map((a) => a.trim());
+  return GUARDED.filter((right) => !open.includes(right));
+}
+
+/** Accès enregistrés. Une clé sans usage date d'avant leur séparation : elle n'ouvre rien. */
+export function accessOf(data: DocumentData): Access {
+  if (kindOf(data) === "oauth") return { rights: readRights(data.rights), mailboxes: null };
+  const profile = readProfile(data.profile);
+  const locked = lockedRights();
   return {
-    rights: readRights(data.rights, kind),
-    mailboxes: kind === "key" ? (Array.isArray(data.mailboxes) ? data.mailboxes : []) : null,
-    anyRecipient: kind === "key" && data.anyRecipient === true,
+    profile,
+    rights: profile ? readRights(data.rights, profile).filter((r) => !locked.includes(r)) : [],
+    mailboxes: typeof data.mailbox === "string" ? [data.mailbox] : [],
   };
 }
 
@@ -85,7 +97,14 @@ function answer(grantId: string, generation: number, rights: Right[], resource: 
 
 async function newGrant(
   uid: string,
-  fields: { name: string; kind: ConnectionKind; rights: Right[]; clientId?: string }
+  fields: {
+    name: string;
+    kind: ConnectionKind;
+    rights: Right[];
+    clientId?: string;
+    profile?: Profile;
+    mailbox?: string;
+  }
 ) {
   const mine = await grants().where("userId", "==", uid).get();
   const idle = mine.docs.filter((d) => isIdle(d.data()));
@@ -172,6 +191,39 @@ export interface Caller extends Access {
   kind: ConnectionKind;
 }
 
+/** Le compte propriétaire existe encore et peut utiliser WebMail. */
+async function isActive(uid: string): Promise<boolean> {
+  const user = await adminAuth.getUser(uid).catch((error) => {
+    if (error?.code === "auth/user-not-found") return null;
+    throw error;
+  });
+  return Boolean(user && !user.disabled && isAllowed(user.email));
+}
+
+/** Lève si l'accès enregistré ne permet pas (ou plus) cet envoi. */
+export function requireSending(
+  data: DocumentData | undefined,
+  uid: string,
+  right: Right,
+  mailbox: string
+): asserts data is DocumentData {
+  const access = data?.userId === uid ? accessOf(data) : null;
+  if (!access?.rights.includes(right) || !access.mailboxes?.includes(mailbox)) {
+    throw new ApiError("Envoi non autorisé", 403);
+  }
+}
+
+/** Dernière relecture, juste avant de remettre le message au serveur SMTP. */
+export async function confirmSending(
+  { uid, grantId }: Pick<Caller, "uid" | "grantId">,
+  right: Right,
+  mailbox: string
+): Promise<void> {
+  const [grant, active] = await Promise.all([grants().doc(grantId).get(), isActive(uid)]);
+  requireSending(grant.data(), uid, right, mailbox);
+  if (!active) throw new ApiError("Envoi non autorisé", 403);
+}
+
 /** Assistant qui présente ce jeton, ou `null` s'il doit se reconnecter. */
 export async function authenticate(token: string, resource: string): Promise<Caller | null> {
   const claims = readToken(token, resource);
@@ -180,13 +232,10 @@ export async function authenticate(token: string, resource: string): Promise<Cal
   const ref = grants().doc(claims.grantId);
   const data = (await ref.get()).data();
   if (!data || (kindOf(data) === "key") !== (claims.kind === "key") || isIdle(data)) return null;
+  if (claims.kind === "key" && !readProfile(data.profile)) return null;
 
-  if (Date.now() - millis(data.lastUsedAt) > RECHECK_MS) {
-    const user = await adminAuth.getUser(data.userId).catch((error) => {
-      if (error?.code === "auth/user-not-found") return null;
-      throw error;
-    });
-    if (!user || user.disabled || !isAllowed(user.email)) return null;
+  if (!(await isActive(data.userId))) return null;
+  if (Date.now() - millis(data.lastUsedAt) > SEEN_MS) {
     await ref.update({ lastUsedAt: Timestamp.now() });
   }
   return {
@@ -217,11 +266,23 @@ export async function listConnections(uid: string): Promise<Connection[]> {
 }
 
 /** Crée l'accès d'un assistant personnel. Sa clé n'est montrée qu'une fois. */
-export async function createKey(uid: string, name: unknown, resource: string): Promise<string> {
+export async function createKey(uid: string, asked: unknown, resource: string): Promise<string> {
+  const { name, profile: usage, mailbox } = (asked ?? {}) as Record<string, unknown>;
   const label = typeof name === "string" ? name.trim().slice(0, 60) : "";
   if (!label) throw new ApiError("Un nom est requis");
-  // Ses boîtes et l'envoi s'accordent ensuite, dans les réglages.
-  const { id } = await newGrant(uid, { name: label, kind: "key", rights: ["booking"] });
+  const profile = readProfile(usage);
+  if (!profile) throw new ApiError("Choisissez l'usage de l'assistant");
+  const mine = await adminDb.collection("mailAccounts").where("userId", "==", uid).get();
+  const box = mine.docs.find((d) => d.id === mailbox);
+  if (!box) throw new ApiError("Choisissez la boîte de l'assistant");
+  // L'usage et la boîte ne changent plus : en élargir un demande une autre clé.
+  const { id } = await newGrant(uid, {
+    name: label,
+    kind: "key",
+    profile,
+    mailbox: box.id,
+    rights: profile === "internal" ? ["mail", "drafts"] : [],
+  });
   return signToken({ kind: "key", grantId: id, value: 0 }, resource);
 }
 
@@ -234,32 +295,15 @@ async function ownGrant(uid: string, id: unknown) {
   throw new ApiError("Assistant introuvable", 404);
 }
 
-/** Change les accès d'un assistant personnel, dès son prochain appel. */
-export async function setAccess(uid: string, id: unknown, access: Record<string, unknown>) {
+/** Change les droits d'un assistant personnel, dès son prochain appel. */
+export async function setRights(uid: string, id: unknown, rights: unknown) {
   const { ref, data } = await ownGrant(uid, id);
-  if (kindOf(data) !== "key") throw new ApiError("Accès non modifiables");
-  const wanted: unknown[] = Array.isArray(access.mailboxes) ? access.mailboxes : [];
-  const mine = await adminDb.collection("mailAccounts").where("userId", "==", uid).get();
-  await ref.update({
-    rights: readRights(access.rights, "key"),
-    mailboxes: mine.docs.map((d) => d.id).filter((account) => wanted.includes(account)),
-    anyRecipient: access.anyRecipient === true,
-  });
+  const profile = readProfile(data.profile);
+  if (kindOf(data) !== "key" || !profile) throw new ApiError("Accès non modifiables");
+  const locked = lockedRights();
+  await ref.update({ rights: readRights(rights, profile).filter((r) => !locked.includes(r)) });
 }
 
 export async function removeConnection(uid: string, id: unknown) {
   await (await ownGrant(uid, id)).ref.delete();
-}
-
-/** Compte une action de l'assistant ; lève une fois le plafond du jour atteint. */
-export async function spend(grantId: string, action: "sent" | "booked", max: number) {
-  const ref = grants().doc(grantId);
-  const day = toParis(new Date()).slice(0, 10);
-  await adminDb.runTransaction(async (tx) => {
-    const today = (await tx.get(ref)).data()?.today;
-    const counts = today?.day === day ? today : { day };
-    const count = counts[action] ?? 0;
-    if (count >= max) throw new ApiError(`Plafond du jour atteint (${max}), réessayez demain`, 429);
-    tx.update(ref, { today: { ...counts, [action]: count + 1 } });
-  });
 }

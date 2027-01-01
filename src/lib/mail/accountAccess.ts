@@ -1,5 +1,6 @@
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
+import SMTPConnection from "nodemailer/lib/smtp-connection";
 import { adminDb } from "@/config/firebase-admin";
 import { ApiError } from "./apiAuth";
 import {
@@ -130,19 +131,73 @@ export async function withImap<T>(
   }
 }
 
-export async function createSmtpTransport(account: MailCredentials) {
+async function smtpOptions(account: MailCredentials) {
   const { address, servername } = await resolveMailHost(account.smtpServer);
   const insecure = insecureMailAllowed();
   const secure = directTls(account.smtpPort, account.smtpSecure);
-  return nodemailer.createTransport({
+  return {
     host: address,
     port: account.smtpPort,
     secure,
     requireTLS: !secure && !insecure,
     auth: { user: account.email, pass: account.password },
-    tls: { servername, rejectUnauthorized: !insecure, minVersion: "TLSv1.2" },
+    tls: { servername, rejectUnauthorized: !insecure, minVersion: "TLSv1.2" as const },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 60000,
-  });
+  };
+}
+
+export async function createSmtpTransport(account: MailCredentials) {
+  return nodemailer.createTransport(await smtpOptions(account));
+}
+
+/** La liaison s'est perdue pendant l'envoi : le message est peut-être parti. */
+export class UncertainSendError extends ApiError {}
+
+/**
+ * Remet un message au serveur SMTP. Seul un refus explicite, ou une panne avant
+ * l'envoi, est un échec certain ; toute autre coupure lève `UncertainSendError`.
+ * `confirm` : dernier contrôle, une fois connecté ; s'il lève, rien n'est transmis.
+ */
+export async function transmit(
+  account: MailCredentials,
+  recipients: string[],
+  raw: Buffer,
+  confirm?: () => Promise<void>
+): Promise<void> {
+  const { auth, ...options } = await smtpOptions(account);
+  const connection = new SMTPConnection(options);
+  let sending = false;
+  let over = false;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      connection.on("error", reject);
+      connection.on("end", () => reject(new Error("Connection closed")));
+      const send = () => {
+        if (over) return; // liaison perdue pendant le dernier contrôle
+        sending = true;
+        connection.send({ from: account.email, to: recipients }, raw, (error) =>
+          error ? reject(error) : resolve()
+        );
+      };
+      const ready = () => (confirm ? confirm().then(send, reject) : send());
+      connection.connect((error) => {
+        if (error) return reject(error);
+        if (!connection.allowsAuth) return ready();
+        connection.login({ credentials: auth }, (refused) => (refused ? reject(refused) : ready()));
+      });
+    });
+  } catch (error) {
+    if (sending && !(error as { responseCode?: number }).responseCode) {
+      throw new UncertainSendError(
+        "La liaison s'est coupée pendant l'envoi : le message est peut-être parti. Vérifiez auprès du destinataire avant de le renvoyer.",
+        502
+      );
+    }
+    throw describeMailError(error, "SMTP");
+  } finally {
+    over = true;
+    connection.close();
+  }
 }

@@ -43,5 +43,9 @@ export function readToken(token: string, resource: string): TokenClaims | null {
   return given.length === expected.length && timingSafeEqual(given, expected) ? claims : null;
 }
 
+/** Empreinte que la base seule ne permet pas de retrouver (adresses, contenus). */
+export const fingerprint = (...parts: string[]) =>
+  createHmac("sha256", secretKey()).update(JSON.stringify(parts)).digest("base64url");
+
 export const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("base64url");

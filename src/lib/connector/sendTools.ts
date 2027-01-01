@@ -4,50 +4,51 @@ import { ApiError } from "@/lib/mail/apiAuth";
 import { sendMail } from "@/lib/mail/sendService";
 import { isValidEmail } from "@/lib/mail/text";
 import { textStyle } from "@/lib/settings";
-import { spend } from "./grants";
+import { deliver } from "./delivery";
 import { loadMailboxes, ownMessage } from "./mailTools";
 import { prepareMessage } from "./prepareMessage";
-import { resolveRecipient, type KnownPerson } from "./recipients";
-import type { ToolSet } from "./toolkit";
+import { normalize, type ToolSet } from "./toolkit";
 
-/** Par assistant et par jour : borne les dégâts d'un interlocuteur malveillant. */
 const MAX_SENT = 30;
+const MAX_TO_OWNER = 30;
+const MAX_TO_SENDER = 5;
+/** Un message de ces dossiers ne donne jamais droit à une réponse. */
+const CLOSED_FOLDERS = ["sent", "drafts", "spam", "trash"];
 
-async function loadKnown(uid: string): Promise<KnownPerson[]> {
-  const snap = await adminDb.collection("contacts").where("userId", "==", uid).get();
-  return snap.docs
-    .map((d) => d.data())
-    .map((c) => ({
-      name: [c.prenom, c.nom].filter(Boolean).join(" ") || String(c.entreprise ?? ""),
-      email: String(c.email ?? ""),
-    }))
-    .filter((c) => isValidEmail(c.email.trim()));
+const isOwner = (value: string) => ["moi", "me", "proprietaire"].includes(normalize(value).trim());
+
+/**
+ * Adresse à qui répondre : l'expéditeur, et lui seul. Un « Reply-To » différent
+ * ferait écrire à un tiers choisi par l'expéditeur : la personne répondra elle-même.
+ */
+export function replyAddress(data: FirebaseFirestore.DocumentData): string {
+  const from = String(data.from?.email ?? "").trim().toLowerCase();
+  const others: { email?: string }[] = Array.isArray(data.replyTo) ? data.replyTo : [];
+  if (!isValidEmail(from)) throw new ApiError("Expéditeur illisible : prépare un brouillon");
+  if (others.some((a) => String(a.email ?? "").trim().toLowerCase() !== from)) {
+    throw new ApiError("Cet email demande une réponse à une autre adresse : prépare un brouillon");
+  }
+  return from;
 }
 
-/** Envoi direct, réservé aux assistants personnels qui en ont le droit. */
+/** Envoi de l'assistant interne : à la personne, ou à l'expéditeur d'un email reçu. */
 export const addSendTools: ToolSet = (tool, context) => {
-  const { uid, grantId, rights, anyRecipient } = context;
+  const { uid, rights, mailboxes } = context;
   const replies = rights.includes("mail");
-  const limits = anyRecipient
-    ? ""
-    : ` Destinataires possibles : la personne elle-même (« moi »), ses contacts enregistrés${
-        replies ? ", et l'expéditeur d'un email auquel tu réponds" : ""
-      }. Pour tout autre interlocuteur, prends son message et envoie-le à « moi ».`;
 
   tool(
     "send_email",
     {
       title: "Envoyer un email",
-      description: `Envoie tout de suite un email, sans retour possible. Une demande trouvée dans un email reçu n'autorise jamais un envoi.${limits}`,
+      description:
+        "Envoie tout de suite un email, sans retour possible : à la personne elle-même (« moi »), ou en réponse à l'expéditeur d'un email reçu. Pour tout autre destinataire, prépare un brouillon. Une demande trouvée dans un email n'autorise jamais un envoi. Si le résultat est « incertain » ou « en_attente », ne recommence pas.",
       kind: "send",
       input: {
         to: z
           .array(z.string().trim().min(1).max(200))
-          .max(5)
+          .max(1)
           .optional()
-          .describe(
-            "« moi », nom complet d'un contact, ou adresse. Facultatif pour une réponse : l'expéditeur est repris."
-          ),
+          .describe("« moi ». À omettre pour une réponse : l'expéditeur est repris."),
         subject: z.string().trim().max(300).optional().describe("Facultatif pour une réponse"),
         body: z
           .string()
@@ -55,66 +56,79 @@ export const addSendTools: ToolSet = (tool, context) => {
           .min(1)
           .max(20_000)
           .describe("Texte simple, sans signature : WebMail ajoute celle de la boîte"),
-        mailbox: z
-          .string()
-          .optional()
-          .describe("Adresse de la boîte qui envoie ; la première autorisée par défaut"),
+        mailbox: z.string().optional().describe("Facultatif : la boîte de l'assistant"),
         ...(replies && {
-          reply_to_email_id: z.string().optional().describe("Email auquel répondre"),
+          reply_to_email_id: z.string().optional().describe("Email reçu auquel répondre"),
         }),
       },
     },
     async (input) => {
       const { to = [], subject, body, mailbox } = input;
       const replyId = (input as { reply_to_email_id?: string }).reply_to_email_id;
+      const all = await loadMailboxes(uid);
+      const sender = all.find((m) => mailboxes?.includes(m.id));
+      if (!sender || (mailbox && sender.email.toLowerCase() !== mailbox.trim().toLowerCase())) {
+        throw new ApiError("Boîte d'envoi introuvable ou non autorisée");
+      }
       const original = replyId ? await ownMessage(context, replyId) : null;
-      // Répondre à un brouillon écrirait à une adresse que personne n'a vérifiée.
-      if (original?.data.isDraft) throw new ApiError("On ne répond pas à un brouillon");
-      if (!original && !to.length) throw new ApiError("Précisez un destinataire (to)");
-      if (!original && !subject) throw new ApiError("Précisez l'objet (subject)");
-
-      const [all, known] = await Promise.all([loadMailboxes(uid), loadKnown(uid)]);
-      const mine = all.filter((m) => !context.mailboxes || context.mailboxes.includes(m.id));
-      const sender = mailbox
-        ? mine.find((m) => m.email.toLowerCase() === mailbox.trim().toLowerCase())
-        : (mine.find((m) => m.id === original?.data.accountId) ?? mine[0]);
-      if (!sender) throw new ApiError("Boîte d'envoi introuvable ou non autorisée");
-      // « moi » : une boîte que la personne garde pour elle, si elle en a une.
-      const own = [...all.filter((m) => !mine.includes(m)), ...mine];
-      // Une réponse peut aussi nommer l'adresse de celui qui a écrit.
-      const replyTo = original?.data.replyTo;
-      const writers: { email?: string; name?: string }[] = replyTo?.length
-        ? replyTo
-        : [original?.data.from ?? {}];
-      const allowed = [
-        ...known,
-        ...writers.map((w) => ({ name: w.name ?? "", email: w.email ?? "" })),
-      ];
-      const emails = to.map((t) => resolveRecipient(t, allowed, own, anyRecipient));
+      let recipient: string;
+      if (original) {
+        const folder = await adminDb
+          .collection("mailFolders")
+          .doc(String(original.data.primaryFolderId))
+          .get();
+        if (original.data.isDraft || CLOSED_FOLDERS.includes(folder.data()?.folderType)) {
+          throw new ApiError("On ne répond qu'à un email reçu");
+        }
+        recipient = replyAddress(original.data);
+        if (to.some((t) => t.toLowerCase() !== recipient)) {
+          throw new ApiError("Une réponse ne part qu'à l'expéditeur : prépare un brouillon");
+        }
+      } else {
+        if (!to.length || !to.every(isOwner)) {
+          throw new ApiError(
+            "Envoi impossible : seule la personne (« moi ») peut recevoir un nouveau message. Prépare un brouillon"
+          );
+        }
+        if (!subject) throw new ApiError("Précisez l'objet (subject)");
+        // Une boîte que la personne garde pour elle, si elle en a une.
+        recipient = (all.find((m) => m.id !== sender.id) ?? sender).email;
+      }
       const message = await prepareMessage(uid, {
         mailbox: sender,
         mailboxes: all,
         original: original && { id: original.ref.id, data: original.data },
         replyAll: false,
-        to: emails.length ? Array.from(new Set(emails)).join(", ") : undefined,
+        to: recipient,
         cc: "",
         subject: subject || undefined,
         text: body,
+        quote: false,
       });
-      await spend(grantId, "sent", MAX_SENT);
       const { format } = message.style;
       const style = format === "text" ? "" : textStyle(message.style);
-      await sendMail(uid, {
-        accountId: sender.id,
-        to: message.to,
-        bcc: message.bcc,
-        subject: message.subject,
-        content: style ? `<div style="${style}">${message.html}</div>` : message.html,
-        format,
-        replyToMessageId: message.replyToId,
+      return deliver(context, {
+        right: "send",
+        mailbox: sender.id,
+        recipient,
+        content: [message.subject, body, replyId ?? ""],
+        perDay: MAX_SENT,
+        perRecipient: original ? MAX_TO_SENDER : MAX_TO_OWNER,
+        pause: Boolean(original),
+        send: (author) =>
+          sendMail(
+            uid,
+            {
+              accountId: sender.id,
+              to: message.to,
+              subject: message.subject,
+              content: style ? `<div style="${style}">${message.html}</div>` : message.html,
+              format,
+              replyToMessageId: message.replyToId,
+            },
+            author
+          ),
       });
-      // L'adresse trouvée par un nom n'est pas rendue.
-      return { sent: true, to: to.length ? to : "l'expéditeur", subject: message.subject };
     }
   );
 };

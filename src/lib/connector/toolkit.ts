@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ApiError } from "@/lib/mail/apiAuth";
 import type { Caller } from "./grants";
+import { record } from "./journal";
 
 /** Ce que fait un outil : Claude et ChatGPT s'en servent pour demander confirmation. */
 const HINTS = {
@@ -40,7 +41,7 @@ const text = (value: unknown) => ({
 });
 
 /** Enregistre des outils dont une panne ne montre jamais de détail interne. */
-export function toolAdder(server: McpServer): AddTool {
+export function toolAdder(server: McpServer, context: ToolContext): AddTool {
   return (name, { title, description, kind, input }, run) => {
     const schema = z.object(input);
     server.registerTool(
@@ -53,12 +54,15 @@ export function toolAdder(server: McpServer): AddTool {
       },
       async (args: unknown) => {
         try {
-          return text(await run(args as z.output<typeof schema>));
+          const result = await run(args as z.output<typeof schema>);
+          await record(context, name, args, (result as { status?: string })?.status ?? "fait");
+          return text(result);
         } catch (error) {
           if (!(error instanceof ApiError)) {
             console.error(`Connecteur, ${name}:`, error instanceof Error ? error.message : error);
           }
-          const message = error instanceof ApiError ? error.message : "Erreur de WebMail, réessayez";
+          await record(context, name, args, error instanceof ApiError ? "refusé" : "erreur");
+          const message = error instanceof ApiError ? error.message : "Erreur de WebMail : l'action n'est pas confirmée, ne la répète pas";
           return { ...text(message), isError: true };
         }
       }
