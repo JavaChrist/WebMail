@@ -8,7 +8,7 @@ import { applyMessageAction } from "@/lib/mail/messageActions";
 import { htmlToPlainText, isValidEmail, makeSnippet, parseAddressList } from "@/lib/mail/text";
 import { parseDate, toParis } from "./dates";
 import { prepareMessage, type Prepared } from "./prepareMessage";
-import { docId, includesAll, normalize, type ToolSet } from "./toolkit";
+import { docId, includesAll, normalize, type ToolContext, type ToolSet } from "./toolkit";
 
 const messages = () => adminDb.collection("mailMessages");
 
@@ -26,15 +26,22 @@ const label = (a: Address | undefined) =>
   a?.name ? `${a.name} <${a.email ?? ""}>` : (a?.email ?? "");
 const labels = (list: unknown) => (Array.isArray(list) ? list.map(label) : []);
 
-interface Mailbox {
+type Scope = Pick<ToolContext, "uid" | "mailboxes">;
+
+export interface Mailbox {
   id: string;
   email: string;
   name: string;
 }
 
-async function loadMailboxes(uid: string): Promise<Mailbox[]> {
+/** Boîtes de la personne, ou seulement celles de `only`. */
+export async function loadMailboxes(
+  uid: string,
+  only: string[] | null = null
+): Promise<Mailbox[]> {
   const snap = await adminDb.collection("mailAccounts").where("userId", "==", uid).get();
   return snap.docs
+    .filter((d) => !only || only.includes(d.id))
     .sort((a, b) => (a.data().sortOrder ?? 0) - (b.data().sortOrder ?? 0))
     .map((d) => ({
       id: d.id,
@@ -68,16 +75,19 @@ const sameFolder = (f: ServerFolder, wanted: string) =>
   f.folderType === wanted.toLowerCase() ||
   normalize(folderName(f)) === normalize(wanted);
 
-async function ownMessage(uid: string, id: string) {
+/** Email de la personne, s'il est dans une boîte ouverte à l'assistant. */
+export async function ownMessage({ uid, mailboxes }: Scope, id: string) {
   const ref = messages().doc(docId(id));
   const data = (await ref.get()).data();
-  if (!data || data.userId !== uid) throw new ApiError("Email introuvable", 404);
+  if (!data || data.userId !== uid || (mailboxes && !mailboxes.includes(data.accountId))) {
+    throw new ApiError("Email introuvable", 404);
+  }
   return { ref, data };
 }
 
 /** Brouillon écrit dans WebMail ; ceux d'un autre logiciel ne sont pas modifiables ici. */
-async function ownDraft(uid: string, id: string) {
-  const draft = await ownMessage(uid, id);
+async function ownDraft(scope: Scope, id: string) {
+  const draft = await ownMessage(scope, id);
   if (!draft.data.isDraft || draft.data.imapUid) throw new ApiError("Brouillon introuvable", 404);
   return draft;
 }
@@ -113,7 +123,9 @@ const messageInput = {
 };
 type MessageInput = z.output<z.ZodObject<typeof messageInput>>;
 
-export const addMailTools: ToolSet = (tool, { uid, origin }) => {
+export const addMailTools: ToolSet = (tool, scope) => {
+  const { uid, origin } = scope;
+  const boxesOf = () => loadMailboxes(uid, scope.mailboxes);
   const link = (id: string) => `${origin}/email?emailId=${encodeURIComponent(id)}`;
 
   /** Contrôle la demande et compose le message, signature et citation comprises. */
@@ -122,9 +134,9 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
       const wrong = (list ?? []).flatMap(parseAddressList).find((a) => !isValidEmail(a.email));
       if (wrong) throw new ApiError(`Adresse invalide : ${wrong.email}`);
     }
-    const mailboxes = await loadMailboxes(uid);
+    const mailboxes = await boxesOf();
     const original = input.reply_to_email_id
-      ? await ownMessage(uid, input.reply_to_email_id)
+      ? await ownMessage(scope, input.reply_to_email_id)
       : null;
     const mailbox =
       (!input.mailbox && mailboxes.find((m) => m.id === original?.data.accountId)) ||
@@ -153,7 +165,7 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
     },
     async () => ({
       mailboxes: await Promise.all(
-        (await loadMailboxes(uid)).map(async (box) => {
+        (await boxesOf()).map(async (box) => {
           const folders = await loadServerFolders(box.id);
           const inbox = folders.find((f) => f.folderType === "inbox");
           const unread = inbox
@@ -182,7 +194,7 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
     {
       title: "Chercher des emails",
       description:
-        "Emails du plus récent au plus ancien, avec un extrait. Sans critère : les derniers reçus. Sans dossier, le spam et la corbeille sont écartés. Si `continue_before` est rendu, rappeler avec `until` à cette valeur pour remonter plus loin.",
+        "Emails du plus récent au plus ancien, avec un extrait. Sans critère : les derniers reçus. Sans dossier, le spam et la corbeille sont écartés. Si `next_cursor` est rendu, rappeler avec les mêmes critères et `cursor` à cette valeur pour la suite.",
       kind: "read",
       input: {
         query: z
@@ -195,10 +207,11 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
         since: z.string().optional().describe("Date ISO, heure de Paris sauf fuseau indiqué"),
         until: z.string().optional().describe("Date ISO, heure de Paris sauf fuseau indiqué"),
         limit: z.number().int().min(1).max(50).default(20),
+        cursor: z.string().optional().describe("Valeur de next_cursor de la réponse précédente"),
       },
     },
-    async ({ query, mailbox, folder, unread_only, since, until, limit }) => {
-      const all = await loadMailboxes(uid);
+    async ({ query, mailbox, folder, unread_only, since, until, limit, cursor }) => {
+      const all = await boxesOf();
       const boxes = mailbox ? [pickMailbox(all, mailbox)] : all;
       const folders = new Map(
         (await Promise.all(boxes.map((b) => loadServerFolders(b.id)))).flat().map((f) => [f.id, f])
@@ -221,7 +234,9 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
 
       const found: { id: string; data: DocumentData }[] = [];
       let scanned = 0;
-      let last: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+      // Le curseur est un email : deux messages de même date ne bloquent pas la suite.
+      let last: FirebaseFirestore.DocumentSnapshot | undefined;
+      if (cursor) last = await (await ownMessage(scope, cursor)).ref.get();
       let complete = false;
       while (!complete && found.length < limit && scanned < MAX_SCAN) {
         const snap = await (last ? base.startAfter(last) : base).limit(BATCH).get();
@@ -264,9 +279,7 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
           draft: data.isDraft ? true : undefined,
           has_attachments: data.hasAttachments ? true : undefined,
         })),
-        // À la milliseconde : le dernier message peut revenir, mais aucun n'est sauté.
-        continue_before:
-          complete || !last ? undefined : last.data().timestamp.toDate().toISOString(),
+        next_cursor: complete ? undefined : last?.id,
       };
     }
   );
@@ -289,12 +302,12 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
       },
     },
     async ({ id, offset }) => {
-      const { ref, data } = await ownMessage(uid, id);
+      const { ref, data } = await ownMessage(scope, id);
       const body = String(data.contentText || htmlToPlainText(String(data.contentHtml ?? "")));
       const end = offset + MAX_TEXT;
       return {
         id: ref.id,
-        mailbox: (await loadMailboxes(uid)).find((b) => b.id === data.accountId)?.email,
+        mailbox: (await boxesOf()).find((b) => b.id === data.accountId)?.email,
         date: toParis(data.timestamp.toDate()),
         from: label(data.from),
         reply_to: labels(data.replyTo),
@@ -328,15 +341,15 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
     },
     async ({ ids, action, folder }) => {
       const unique = Array.from(new Set(ids));
+      const found = await Promise.all(unique.map((id) => ownMessage(scope, id)));
       if (action !== "move") {
-        const { warning } = await applyMessageAction(uid, unique.map(docId), action);
+        const { warning } = await applyMessageAction(uid, unique, action);
         return { done: unique.length, warning };
       }
       if (!folder) throw new ApiError("Précisez le dossier (folder)");
       const groups = new Map<string, string[]>();
-      for (const id of unique) {
-        const { data } = await ownMessage(uid, id);
-        groups.set(data.accountId, [...(groups.get(data.accountId) ?? []), id]);
+      for (const { ref, data } of found) {
+        groups.set(data.accountId, [...(groups.get(data.accountId) ?? []), ref.id]);
       }
       // Chaque boîte a ses dossiers : tout vérifier avant de déplacer quoi que ce soit.
       const moves = await Promise.all(
@@ -363,7 +376,11 @@ export const addMailTools: ToolSet = (tool, { uid, origin }) => {
       input: messageInput,
     },
     async (input) => {
-      const previous = input.draft_id ? await ownDraft(uid, input.draft_id) : null;
+      const previous = input.draft_id ? await ownDraft(scope, input.draft_id) : null;
+      // Récrire un transfert perdrait le message d'origine et ses pièces jointes.
+      if (previous?.data.forwardMessageId || previous?.data.attachments?.length) {
+        throw new ApiError("Ce brouillon a des pièces jointes ou un transfert : à modifier dans WebMail");
+      }
       const message = await prepare(input);
       const drafts = (await loadServerFolders(message.mailbox.id)).find(
         (f) => f.folderType === "drafts"

@@ -5,6 +5,8 @@ import { MAX_SUMMARIES, SUMMARY_LENGTHS } from "@/lib/mail/summary";
 import type { Settings } from "@/lib/settings";
 import { UserMinus } from "lucide-react";
 import ConnectorCard from "./ConnectorCard";
+import PersonalAssistantCard from "./PersonalAssistantCard";
+import { useAssistants } from "./useAssistants";
 import SenderList from "./SenderList";
 import VoiceCards from "./VoiceCards";
 import type { SectionProps } from "./sections";
@@ -14,7 +16,8 @@ const LANGUAGES: Settings["ai"]["targetLang"][] = [
   "français", "anglais", "espagnol", "allemand", "italien", "portugais",
 ];
 
-export default function AiSection({ showToast }: SectionProps) {
+export default function AiSection({ accounts, showToast }: SectionProps) {
+  const assistants = useAssistants(showToast);
   const { settings, update } = useSettings();
   const { ai } = settings;
   return (
@@ -87,7 +90,8 @@ export default function AiSection({ showToast }: SectionProps) {
         </Card>
       )}
       <VoiceCards showToast={showToast} />
-      <ConnectorCard showToast={showToast} />
+      <ConnectorCard showToast={showToast} {...assistants} />
+      <PersonalAssistantCard accounts={accounts} showToast={showToast} {...assistants} />
     </>
   );
 }

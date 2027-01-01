@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { ApiError, errorResponse, readJson, verifyRequest } from "@/lib/mail/apiAuth";
-import { listConnections, removeConnection } from "@/lib/connector/grants";
+import { resourceOf } from "@/lib/connector/authorizeRequest";
+import {
+  createKey,
+  listConnections,
+  removeConnection,
+  setAccess,
+} from "@/lib/connector/grants";
+import { originOf } from "@/lib/connector/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,15 +22,26 @@ export async function GET(request: Request) {
   }
 }
 
-/** Déconnecte un assistant : ses jetons cessent aussitôt de marcher. */
+/**
+ * `create` : nom d'un assistant personnel, dont la clé est rendue une seule fois ;
+ * `id` et `access` : ses accès ; `remove` : coupe aussitôt l'accès d'un assistant.
+ */
 export async function POST(request: Request) {
   try {
     const { uid } = await verifyRequest(request);
-    const { remove } = await readJson(request);
-    if (remove === undefined) throw new ApiError("Requête invalide");
-    await removeConnection(uid, remove);
-    return NextResponse.json({ connections: await listConnections(uid) });
+    const { create, id, access, remove } = await readJson(request);
+    let key: string | undefined;
+    if (create !== undefined) {
+      key = await createKey(uid, create, resourceOf(originOf(request)));
+    } else if (access && typeof access === "object") {
+      await setAccess(uid, id, access as Record<string, unknown>);
+    } else if (remove !== undefined) {
+      await removeConnection(uid, remove);
+    } else {
+      throw new ApiError("Requête invalide");
+    }
+    return NextResponse.json({ connections: await listConnections(uid), key });
   } catch (error) {
-    return errorResponse(error, "Erreur de déconnexion de l'assistant");
+    return errorResponse(error, "Erreur de gestion des assistants");
   }
 }

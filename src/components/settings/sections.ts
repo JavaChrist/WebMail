@@ -24,7 +24,7 @@ export const SECTIONS = [
   { id: "securite", label: "Sécurité", icon: ShieldCheck, color: "#15803D", group: 1, words: "images externes pistage mot de passe session déconnexion" },
   { id: "comptes", label: "Comptes", icon: AtSign, color: "#C2410C", group: 1, words: "adresse email boîte ajouter serveur imap smtp" },
   { id: "notifications", label: "Notifications", icon: Bell, color: "#BE185D", group: 1, words: "alerte nouvel email bureau téléphone relève automatique prévenir" },
-  { id: "ia", label: "Assistant IA", icon: Sparkles, color: "#7C3AED", group: 1, words: "traduction langue correction reformuler claude chatgpt connecteur mcp" },
+  { id: "ia", label: "Assistant IA", icon: Sparkles, color: "#7C3AED", group: 1, words: "traduction langue correction reformuler claude chatgpt connecteur mcp téléphone elevenlabs inès" },
   { id: "courrier", label: "Courrier", icon: Mail, color: "#1D64C8", group: 2, words: "disposition lecture lu suppression texte brut répondre citation pièce jointe dossiers signature modèle police taille format html annuler envoi règle filtre tri avancés copie cachée cci mailto transfert absence vacances congés réponse automatique" },
   { id: "spam", label: "Anti-spam", icon: ShieldAlert, color: "#B91C1C", group: 2, words: "indésirable bloqué sûr confiance expéditeur domaine" },
   { id: "agenda", label: "Agenda", icon: Calendar, color: "#0F766E", group: 2, words: "semaine fuseau échelle horaire vue jours travaillés" },

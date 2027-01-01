@@ -8,11 +8,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/** Adresse à donner à Claude ou ChatGPT (MCP). */
+/** Adresse à donner à Claude, ChatGPT ou un assistant personnel (MCP). */
 async function handle(request: Request) {
   try {
     const origin = originOf(request);
-    const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+    // ElevenLabs envoie la clé telle que saisie, avec ou sans « Bearer ».
+    const token = /^(?:Bearer\s+)?(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const caller = token ? await authenticate(token, resourceOf(origin)) : null;
     if (!caller) {
       // C'est ce refus qui fait ouvrir l'écran d'autorisation par l'assistant.

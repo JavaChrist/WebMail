@@ -6,13 +6,13 @@ import { ApiError } from "@/lib/mail/apiAuth";
  * empreinte tirée de `ENCRYPTION_KEY` : la base ne contient aucun secret. Le
  * serveur relit la connexion à chaque appel, la couper suffit donc à les annuler.
  */
-const PREFIX = { access: "wma", refresh: "wmr" } as const;
+const PREFIX = { access: "wma", refresh: "wmr", key: "wmk" } as const;
 export type TokenKind = keyof typeof PREFIX;
 
 export interface TokenClaims {
   kind: TokenKind;
   grantId: string;
-  /** Accès : fin de validité en secondes ; renouvellement : numéro. */
+  /** Accès : fin de validité en secondes ; renouvellement : numéro ; clé : 0. */
   value: number;
 }
 
@@ -33,7 +33,7 @@ export function signToken(claims: TokenClaims, resource: string): string {
 
 /** `null` si le jeton est inconnu, altéré ou fait pour une autre adresse. */
 export function readToken(token: string, resource: string): TokenClaims | null {
-  const match = /^(wma|wmr)_([A-Za-z0-9]{1,64})\.(\d{1,12})\.([\w-]{43})$/.exec(token);
+  const match = /^(wma|wmr|wmk)_([A-Za-z0-9]{1,64})\.(\d{1,12})\.([\w-]{43})$/.exec(token);
   if (!match) return null;
   const kind = (Object.keys(PREFIX) as TokenKind[]).find((k) => PREFIX[k] === match[1]);
   if (!kind) return null;

@@ -4,7 +4,7 @@ import { buildReply } from "@/lib/mail/compose";
 import { loadSnippets } from "@/lib/mail/snippetStore";
 import { NO_SIGNATURE } from "@/lib/mail/snippets";
 import { plainTextToHtml } from "@/lib/mail/text";
-import { DEFAULT_SETTINGS, mergeSettings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from "@/lib/settings";
 import type { MailMessage } from "@/types/mail";
 import { asLocalClock } from "./dates";
 
@@ -34,6 +34,8 @@ export interface Prepared {
   subject: string;
   html: string;
   replyToId: string | null;
+  /** Format et style choisis dans les réglages. */
+  style: Settings["mail"];
 }
 
 const SEPARATOR = '<br data-mail-sig-sep="1">';
@@ -87,5 +89,6 @@ export async function prepareMessage(uid: string, input: Input): Promise<Prepare
     subject: (input.subject ?? reply.subject ?? "").replace(/[\r\n]+/g, " ").trim(),
     html: assemble(plainTextToHtml(input.text.trim()), reply.body ?? "", signature),
     replyToId: original?.id ?? null,
+    style: mail,
   };
 }
