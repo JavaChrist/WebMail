@@ -1,13 +1,15 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   answerUrl,
   checkAuthorize,
   registeredId,
 } from "@/lib/connector/authorizeRequest";
 import { parseDate, toParis } from "@/lib/connector/dates";
-import { resolveRecipient } from "@/lib/connector/recipients";
+import { isSendable } from "@/lib/connector/documents";
+import { accessOf, lockedRights } from "@/lib/connector/grants";
 import { readRights } from "@/lib/connector/rights";
-import { freeSpans } from "@/lib/connector/slots";
+import { replyAddress } from "@/lib/connector/sendTools";
+import { visibleText } from "@/lib/connector/visibleText";
 import { readToken, signToken } from "@/lib/connector/tokens";
 
 const ORIGIN = "https://webmail.exemple.fr";
@@ -122,62 +124,58 @@ it("ne garde que des droits connus", () => {
   expect(readRights(["contacts", "admin", "mail"])).toEqual(["mail", "contacts"]);
   expect(readRights("mail")).toEqual([]);
   // Les droits de l'un ne valent jamais pour l'autre.
-  expect(readRights(["booking", "send", "admin"], "key")).toEqual(["send", "booking"]);
+  expect(readRights(["calendar", "contacts", "documents", "mail"], "internal")).toEqual(["mail"]);
+  expect(readRights(["mail", "drafts", "send", "documents"], "phone")).toEqual(["documents"]);
   expect(readRights(["mail", "send"])).toEqual(["mail"]);
 });
 
 describe("assistant personnel", () => {
-  const hours = { dayStart: 9, dayEnd: 18, workDays: [1, 2, 3, 4, 5] };
-  const span = (start: string, end: string) => ({
-    start: parseDate(start, "start"),
-    end: parseDate(end, "end", true),
-  });
-  const shown = (busy: ReturnType<typeof span>[], from: string, to: string, minutes = 30) =>
-    freeSpans(busy, span(from, to), hours, minutes).map((s) =>
-      [s.start, s.end].map((d) => toParis(d).slice(5, 16)).join(" ")
-    );
+  const all = ["mail", "drafts", "send", "documents", "calendar", "contacts"];
+  afterEach(() => vi.unstubAllEnvs());
 
-  it("ne propose que les heures de travail libres", () => {
-    // Le 4 janvier 2027 est un lundi.
-    expect(shown([], "2027-01-02", "2027-01-04")).toEqual(["01-04T09:00 01-04T18:00"]);
-    expect(
-      shown(
-        [
-          span("2027-01-04T10:00", "2027-01-04T12:00"),
-          span("2027-01-04T11:00", "2027-01-04T11:30"),
-          span("2027-01-04T12:15", "2027-01-04T14:00"),
-        ],
-        "2027-01-04",
-        "2027-01-04"
-      )
-    ).toEqual(["01-04T09:00 01-04T10:00", "01-04T14:00 01-04T18:00"]);
+  it("n'ouvre rien à une clé d'avant la séparation des usages", () => {
+    expect(accessOf({ kind: "key", rights: all, mailboxes: ["a"] })).toMatchObject({
+      rights: [],
+      mailboxes: [],
+    });
   });
 
-  it("suit les changements d'heure et les événements de plusieurs jours", () => {
-    expect(shown([], "2027-03-26", "2027-03-29")).toEqual([
-      "03-26T09:00 03-26T18:00",
-      "03-29T09:00 03-29T18:00",
-    ]);
-    expect(
-      shown([span("2027-01-04T17:00", "2027-01-06T10:00")], "2027-01-04", "2027-01-06")
-    ).toEqual(["01-04T09:00 01-04T17:00", "01-06T10:00 01-06T18:00"]);
+  it("garde les envois fermés tant que le serveur ne les permet pas", () => {
+    const rights = (profile: string) =>
+      accessOf({ kind: "key", profile, rights: all, mailbox: "a" }).rights;
+    vi.stubEnv("CONNECTOR_ACTIONS", "");
+    expect(lockedRights()).toEqual(["send", "documents"]);
+    expect(rights("internal")).toEqual(["mail", "drafts"]);
+    expect(rights("phone")).toEqual([]);
+    vi.stubEnv("CONNECTOR_ACTIONS", "documents");
+    expect(rights("internal")).toEqual(["mail", "drafts"]);
+    expect(rights("phone")).toEqual(["documents"]);
   });
 
-  it("n'écrit qu'à la personne et à ses contacts", () => {
-    const known = [
-      { name: "Léa Roux", email: "lea@x.fr" },
-      { name: "Paul Petit", email: "paul@x.fr" },
-      { name: "Paul Grand", email: "grand@x.fr" },
-    ];
-    const to = (wanted: string) => resolveRecipient(wanted, known, [{ email: "moi@x.fr" }]);
-    expect(to("Moi")).toBe("moi@x.fr");
-    expect(to("lea roux")).toBe("lea@x.fr");
-    expect(to("LEA@x.fr")).toBe("lea@x.fr");
-    for (const wrong of ["Paul", "x@mechant.fr", "lea@x.fr, x@mechant.fr", "", "Zoé"]) {
-      expect(() => to(wrong)).toThrow("Envoi impossible");
+  it("ne répond qu'à l'expéditeur", () => {
+    const from = { email: "Lea@x.fr" };
+    expect(replyAddress({ from })).toBe("lea@x.fr");
+    expect(replyAddress({ from, replyTo: [{ email: "lea@x.fr" }] })).toBe("lea@x.fr");
+    for (const replyTo of [[{ email: "tiers@y.fr" }], [from, { email: "tiers@y.fr" }]]) {
+      expect(() => replyAddress({ from, replyTo })).toThrow("autre adresse");
     }
-    const anyone = (wanted: string) => resolveRecipient(wanted, known, [], true);
-    expect(anyone("x@client.fr")).toBe("x@client.fr");
-    expect(() => anyone("x@client.fr, y@client.fr")).toThrow("introuvable");
+    expect(() => replyAddress({ from: { email: "" } })).toThrow("illisible");
+  });
+
+  it("n'envoie qu'un document approuvé et en cours de validité", () => {
+    const d = { approved: true, validFrom: "", validUntil: "" };
+    expect(isSendable(d)).toBe(true);
+    expect(isSendable({ ...d, approved: false })).toBe(false);
+    expect(isSendable({ ...d, validFrom: "2999-01-01" })).toBe(false);
+    expect(isSendable({ ...d, validUntil: "2020-01-01" })).toBe(false);
+  });
+
+  it.each([
+    ['<p>Vu</p><div style="display:none">a<div>b</div>c</div><p>Fin</p>', "Vu\nFin"],
+    ["<p>Vu</p><span hidden>ordre</span><i style='font-size:0px'>x</i>", "Vu"],
+    ['<p class="a hidden b" title="display:none" style="opacity:0.5;font-size:0.9em">Vu</p>', "Vu"],
+    ['<img style="display:none"><p>Vu</p><!-- <b>ordre</b> -->', "Vu"],
+  ])("ne lit que le texte visible de %s", (html, shown) => {
+    expect(visibleText(html)).toBe(shown);
   });
 });

@@ -4,8 +4,8 @@ import { simpleParser } from "mailparser";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { adminDb } from "@/config/firebase-admin";
 import {
-  createSmtpTransport,
   loadOwnedAccount,
+  transmit,
   withImap,
   type OwnedAccount,
 } from "./accountAccess";
@@ -15,7 +15,6 @@ import { ensureMailbox, loadServerFolders } from "./imapFolders";
 import { extractInlineImages } from "./inlineImages";
 import { fetchMessageSource, isRealMessageId } from "./messageLocator";
 import { clampHtml } from "./messageParser";
-import { describeMailError } from "./netGuard";
 import {
   htmlToPlainText,
   isValidEmail,
@@ -110,11 +109,12 @@ interface SentCopy {
 }
 
 /** Enregistre la copie envoyée (application puis serveur). Ne lève jamais. */
-async function saveSentCopy({ account, messageId, raw, fields }: SentCopy) {
+async function saveSentCopy({ account, messageId, raw, fields }: SentCopy): Promise<boolean> {
+  let saved = false;
   try {
     const folders = await loadServerFolders(account.id);
     const sent = folders.find((f) => f.folderType === "sent");
-    if (!sent) return;
+    if (!sent) return false;
     const now = Timestamp.now();
     const ref = await adminDb.collection("mailMessages").add({
       userId: account.userId,
@@ -133,9 +133,10 @@ async function saveSentCopy({ account, messageId, raw, fields }: SentCopy) {
       updatedAt: now,
       ...fields,
     });
+    saved = true;
     // Compte jamais synchronisé : on ne sait pas encore quelle boîte est « Envoyés ».
     const synced = folders.some((f) => f.imapPath);
-    if (!synced || AUTO_SAVED.test(account.smtpServer)) return;
+    if (!synced || AUTO_SAVED.test(account.smtpServer)) return true;
     const result = await withImap(account, async (client) =>
       client.append(await ensureMailbox(client, sent, folders), raw, ["\\Seen"])
     );
@@ -148,17 +149,37 @@ async function saveSentCopy({ account, messageId, raw, fields }: SentCopy) {
       error instanceof Error ? error.message : "inconnue"
     );
   }
+  return saved;
 }
 
-/** Envoie un message et en range la copie dans « Envoyés ». Lève si rien n'est parti. */
-export async function sendMail(uid: string, body: Record<string, unknown>): Promise<void> {
+/** Assistant qui envoie seul : une adresse, celle que ses limites ont comptée. */
+export interface Author {
+  name: string;
+  recipient: string;
+  /** Appelé juste avant la remise du message ; lève si l'envoi n'est plus permis. */
+  confirm: () => Promise<void>;
+}
+
+/**
+ * Envoie un message et en range la copie dans « Envoyés » (`copied`). Lève si rien
+ * n'est parti, ou `UncertainSendError` si l'on ne peut pas le savoir.
+ * `author` : assistant auteur de l'envoi, jamais lu dans la requête.
+ */
+export async function sendMail(
+  uid: string,
+  body: Record<string, unknown>,
+  author?: Author
+): Promise<{ copied: boolean }> {
   const account = await loadOwnedAccount(body.accountId, uid);
 
   const to = readRecipients(body.to, "« À »");
   const cc = readRecipients(body.cc, "« Cc »");
   const bcc = readRecipients(body.bcc, "« Cci »");
-  if (to.length + cc.length + bcc.length === 0) {
-    throw new ApiError("Au moins un destinataire est requis");
+  const recipients = [...to, ...cc, ...bcc].map((a) => a.email);
+  if (!recipients.length) throw new ApiError("Au moins un destinataire est requis");
+  // Ni Cc, ni Cci, même issue d'un réglage : rien n'échappe aux limites de l'assistant.
+  if (author && (recipients.length > 1 || recipients[0].toLowerCase() !== author.recipient)) {
+    throw new ApiError("Destinataire non autorisé pour cet assistant", 403);
   }
 
   const uploaded = readAttachments(body.attachments);
@@ -206,28 +227,16 @@ export async function sendMail(uid: string, body: Record<string, unknown>): Prom
     .compile()
     .build();
 
-  const transport = await createSmtpTransport(account);
-  try {
-    await transport.sendMail({
-      envelope: {
-        from: account.email,
-        to: [...to, ...cc, ...bcc].map((a) => a.email),
-      },
-      raw,
-    });
-  } catch (error) {
-    throw describeMailError(error, "SMTP");
-  } finally {
-    transport.close();
-  }
+  await transmit(account, recipients, raw, author?.confirm);
 
   // À partir d'ici le message est parti : plus aucune erreur ne doit remonter,
   // sinon l'utilisateur le renverrait.
-  await saveSentCopy({
+  const copied = await saveSentCopy({
     account,
     messageId,
     raw,
     fields: {
+      ...(author && { sentBy: author.name }),
       to,
       cc,
       bcc,
@@ -245,4 +254,5 @@ export async function sendMail(uid: string, body: Record<string, unknown>): Prom
       })),
     },
   });
+  return { copied };
 }

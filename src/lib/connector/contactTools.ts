@@ -55,7 +55,7 @@ function toDocument(values: Input): Record<string, string | undefined> {
   };
 }
 
-export const addContactTools: ToolSet = (tool, { uid, kind, anyRecipient }) => {
+export const addContactTools: ToolSet = (tool, { uid }) => {
   tool(
     "search_contacts",
     {
@@ -84,9 +84,6 @@ export const addContactTools: ToolSet = (tool, { uid, kind, anyRecipient }) => {
       };
     }
   );
-
-  // Ajouter un contact contournerait la limite des destinataires.
-  if (kind === "key" && !anyRecipient) return;
 
   tool(
     "create_contact",

@@ -14,35 +14,48 @@ export const RIGHTS = [
 ] as const;
 
 /**
- * Droits d'un assistant personnel, qui parle souvent à des tiers. Les emails ne
- * sont ouverts que pour les boîtes cochées ; rien d'autre n'est lisible sans
- * un droit accordé exprès.
+ * Usages d'un assistant personnel. Un appelant n'est jamais authentifié : la clé
+ * du téléphone ne peut donc pas lire d'email, quels que soient les réglages.
  */
+export const PROFILES = [
+  {
+    id: "internal",
+    label: "Interne, réservé à vous",
+    detail: "Lit sa boîte et prépare des brouillons",
+  },
+  {
+    id: "phone",
+    label: "Téléphone, ouvert aux appelants",
+    detail: "Aucune lecture d'email, seulement les actions commerciales permises",
+  },
+] as const;
+export type Profile = (typeof PROFILES)[number]["id"];
+
+/** Droits d'un assistant personnel, chacun propre à un usage. */
 export const KEY_RIGHTS = [
   {
     id: "mail",
+    profile: "internal",
     label: "Lire les emails",
-    detail: "Chercher, lire, ranger et préparer des brouillons, dans ses boîtes",
+    detail: "Chercher et lire, dans sa boîte seulement",
+  },
+  {
+    id: "drafts",
+    profile: "internal",
+    label: "Préparer des brouillons",
+    detail: "Dans sa boîte ; vous les relisez et les envoyez",
   },
   {
     id: "send",
+    profile: "internal",
     label: "Envoyer des emails",
-    detail: "Depuis ses boîtes, 30 par jour au plus, sans relecture",
+    detail: "À vous, ou en réponse à l'expéditeur d'un email reçu dans sa boîte",
   },
   {
-    id: "booking",
-    label: "Prendre des rendez-vous",
-    detail: "Voit vos créneaux libres, jamais le contenu de l'agenda",
-  },
-  {
-    id: "calendar",
-    label: "Tout l'agenda",
-    detail: "Lire, créer, modifier et supprimer tous vos rendez-vous",
-  },
-  {
-    id: "contacts",
-    label: "Contacts",
-    detail: "Lire les fiches ; les modifier s'il peut écrire à toutes les adresses",
+    id: "documents",
+    profile: "phone",
+    label: "Envoyer un document commercial",
+    detail: "Uniquement les documents que vous avez approuvés, à l'adresse donnée par l'appelant",
   },
 ] as const;
 
@@ -53,19 +66,24 @@ export type ConnectionKind = "oauth" | "key";
 
 export const RIGHT_IDS: Right[] = RIGHTS.map((r) => r.id);
 
-/** Ne garde que les droits que ce genre de connexion peut avoir. */
-export function readRights(value: unknown, kind: ConnectionKind = "oauth"): Right[] {
+/** Ne garde que les droits de Claude et ChatGPT, ou ceux de l'usage donné. */
+export function readRights(value: unknown, profile?: Profile): Right[] {
   const list: unknown[] = Array.isArray(value) ? value : [];
-  const known: Right[] = kind === "key" ? KEY_RIGHTS.map((r) => r.id) : RIGHT_IDS;
+  const known: Right[] = profile
+    ? KEY_RIGHTS.filter((r) => r.profile === profile).map((r) => r.id)
+    : RIGHT_IDS;
   return known.filter((id) => list.includes(id));
 }
+
+export const readProfile = (value: unknown): Profile | undefined =>
+  PROFILES.find((p) => p.id === value)?.id;
 
 export interface Access {
   rights: Right[];
   /** Comptes email ouverts à l'assistant ; `null` : tous (Claude et ChatGPT). */
   mailboxes: string[] | null;
-  /** Écrire à toutes les adresses, ou seulement à la personne, ses contacts et en réponse. */
-  anyRecipient: boolean;
+  /** Usage d'un assistant personnel ; absent pour Claude, ChatGPT et les anciennes clés. */
+  profile?: Profile;
 }
 
 /** Assistant connecté, tel que les réglages l'affichent. */
@@ -75,4 +93,13 @@ export interface Connection extends Access {
   kind: ConnectionKind;
   createdAt: number;
   lastUsedAt: number | null;
+}
+
+/** Action d'un assistant personnel, sans adresse ni contenu. */
+export interface Activity {
+  id: string;
+  name: string;
+  tool: string;
+  outcome: string;
+  at: number;
 }

@@ -1,19 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Connection } from "@/lib/connector/rights";
+import type { Activity, Connection, Right } from "@/lib/connector/rights";
 import { askConfirm } from "@/lib/dialogs";
 import { apiFetch, apiJson } from "@/lib/mail/apiClient";
 import type { SectionProps } from "./sections";
 
 interface Answer {
   connections: Connection[];
+  activity: Activity[];
+  /** Droits coupés sur le serveur pour tous les assistants. */
+  locked: Right[];
   key?: string;
 }
 
 /** Assistants connectés à WebMail, communs aux deux fiches des réglages. */
 export function useAssistants(showToast: SectionProps["showToast"]) {
-  const [connections, setConnections] = useState<Connection[] | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [address, setAddress] = useState("");
 
   useEffect(() => {
@@ -22,7 +25,7 @@ export function useAssistants(showToast: SectionProps["showToast"]) {
     apiFetch("/api/connector/grants")
       .then((res) => res.json())
       .then((body: Answer) => {
-        if (!cancelled) setConnections(body.connections);
+        if (!cancelled) setAnswer(body);
       })
       .catch(() => {
         if (!cancelled) showToast("Les assistants connectés n'ont pas pu être lus", "error");
@@ -37,7 +40,7 @@ export function useAssistants(showToast: SectionProps["showToast"]) {
     async (body: Record<string, unknown>): Promise<Answer | null> => {
       try {
         const answer = await apiJson<Answer>("/api/connector/grants", body);
-        setConnections(answer.connections);
+        setAnswer(answer);
         return answer;
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Une erreur est survenue", "error");
@@ -60,7 +63,14 @@ export function useAssistants(showToast: SectionProps["showToast"]) {
     if (ok && (await change({ remove: id }))) showToast(`${name} est déconnecté`);
   };
 
-  return { connections, address, change, disconnect };
+  return {
+    connections: answer?.connections ?? null,
+    activity: answer?.activity ?? [],
+    locked: answer?.locked ?? [],
+    address,
+    change,
+    disconnect,
+  };
 }
 
 export type Assistants = ReturnType<typeof useAssistants>;

@@ -35,7 +35,8 @@ WebMail est une application de messagerie web moderne développée avec Next.js,
 
 - Adresse à ajouter dans l'assistant : `https://<votre-domaine>/mcp` (Réglages, Assistant IA)
 - Emails (recherche, lecture, rangement, brouillons), agenda et contacts ; aucun envoi
-- Assistant personnel (agent vocal ElevenLabs, par exemple) : même adresse, avec une clé créée dans les réglages. Ses boîtes et ses droits se choisissent un par un : lire, envoyer, rendez-vous, agenda, contacts
+- Assistant personnel (agent vocal ElevenLabs, par exemple) : même adresse, avec une clé créée dans les réglages, pour une seule boîte et un seul usage. « Interne » lit cette boîte et prépare des brouillons ; « Téléphone » ne lit rien et n'envoie que des documents commerciaux approuvés. Ni agenda, ni contacts
+- Les envois par un assistant restent coupés tant que `CONNECTOR_ACTIONS` ne les permet pas (`send`, `documents`)
 - Accès accordé sur une page de WebMail, révocable à tout moment ; changer `ENCRYPTION_KEY` oblige à reconnecter les assistants
 
 ## 🛠️ Technologies Utilisées

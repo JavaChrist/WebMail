@@ -5,6 +5,7 @@ import { MAX_SUMMARIES, SUMMARY_LENGTHS } from "@/lib/mail/summary";
 import type { Settings } from "@/lib/settings";
 import { UserMinus } from "lucide-react";
 import ConnectorCard from "./ConnectorCard";
+import DocumentsCard from "./DocumentsCard";
 import PersonalAssistantCard from "./PersonalAssistantCard";
 import { useAssistants } from "./useAssistants";
 import SenderList from "./SenderList";
@@ -92,6 +93,7 @@ export default function AiSection({ accounts, showToast }: SectionProps) {
       <VoiceCards showToast={showToast} />
       <ConnectorCard showToast={showToast} {...assistants} />
       <PersonalAssistantCard accounts={accounts} showToast={showToast} {...assistants} />
+      <DocumentsCard showToast={showToast} />
     </>
   );
 }

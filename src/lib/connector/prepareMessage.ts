@@ -24,6 +24,8 @@ interface Input {
   bcc?: string;
   subject?: string;
   text: string;
+  /** `false` : ne reprend jamais le message d'origine. */
+  quote?: boolean;
 }
 
 export interface Prepared {
@@ -76,7 +78,7 @@ export async function prepareMessage(uid: string, input: Input): Promise<Prepare
         } as MailMessage,
         input.replyAll ? "replyAll" : "reply",
         input.mailboxes,
-        mail.quoteOriginal
+        mail.quoteOriginal && input.quote !== false
       )
     : {};
   const choice = (defaults[mailbox.id] ?? NO_SIGNATURE)[original ? "reply" : "compose"];
