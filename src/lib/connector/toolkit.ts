@@ -9,6 +9,8 @@ const HINTS = {
   add: { readOnlyHint: false, destructiveHint: false },
   change: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   delete: { readOnlyHint: false, destructiveHint: true },
+  /** Atteint d'autres personnes, sans retour possible. */
+  send: { readOnlyHint: false, destructiveHint: true },
 } as const;
 
 export interface ToolContext extends Caller {
@@ -47,7 +49,7 @@ export function toolAdder(server: McpServer): AddTool {
         title,
         description,
         inputSchema: schema,
-        annotations: { title, openWorldHint: false, ...HINTS[kind] },
+        annotations: { title, openWorldHint: kind === "send", ...HINTS[kind] },
       },
       async (args: unknown) => {
         try {

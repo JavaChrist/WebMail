@@ -31,10 +31,11 @@ WebMail est une application de messagerie web moderne développée avec Next.js,
 - Interface personnalisée en français
 - Synchronisation avec Firebase
 
-### 🤖 Connecteur pour Claude et ChatGPT
+### 🤖 Connecteur pour Claude, ChatGPT et un assistant personnel
 
 - Adresse à ajouter dans l'assistant : `https://<votre-domaine>/mcp` (Réglages, Assistant IA)
 - Emails (recherche, lecture, rangement, brouillons), agenda et contacts ; aucun envoi
+- Assistant personnel (agent vocal ElevenLabs, par exemple) : même adresse, avec une clé créée dans les réglages. Ses boîtes et ses droits se choisissent un par un : lire, envoyer, rendez-vous, agenda, contacts
 - Accès accordé sur une page de WebMail, révocable à tout moment ; changer `ENCRYPTION_KEY` oblige à reconnecter les assistants
 
 ## 🛠️ Technologies Utilisées

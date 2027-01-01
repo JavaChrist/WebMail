@@ -5,7 +5,9 @@ import {
   registeredId,
 } from "@/lib/connector/authorizeRequest";
 import { parseDate, toParis } from "@/lib/connector/dates";
+import { resolveRecipient } from "@/lib/connector/recipients";
 import { readRights } from "@/lib/connector/rights";
+import { freeSpans } from "@/lib/connector/slots";
 import { readToken, signToken } from "@/lib/connector/tokens";
 
 const ORIGIN = "https://webmail.exemple.fr";
@@ -119,4 +121,63 @@ describe("dates à l'heure de Paris", () => {
 it("ne garde que des droits connus", () => {
   expect(readRights(["contacts", "admin", "mail"])).toEqual(["mail", "contacts"]);
   expect(readRights("mail")).toEqual([]);
+  // Les droits de l'un ne valent jamais pour l'autre.
+  expect(readRights(["booking", "send", "admin"], "key")).toEqual(["send", "booking"]);
+  expect(readRights(["mail", "send"])).toEqual(["mail"]);
+});
+
+describe("assistant personnel", () => {
+  const hours = { dayStart: 9, dayEnd: 18, workDays: [1, 2, 3, 4, 5] };
+  const span = (start: string, end: string) => ({
+    start: parseDate(start, "start"),
+    end: parseDate(end, "end", true),
+  });
+  const shown = (busy: ReturnType<typeof span>[], from: string, to: string, minutes = 30) =>
+    freeSpans(busy, span(from, to), hours, minutes).map((s) =>
+      [s.start, s.end].map((d) => toParis(d).slice(5, 16)).join(" ")
+    );
+
+  it("ne propose que les heures de travail libres", () => {
+    // Le 4 janvier 2027 est un lundi.
+    expect(shown([], "2027-01-02", "2027-01-04")).toEqual(["01-04T09:00 01-04T18:00"]);
+    expect(
+      shown(
+        [
+          span("2027-01-04T10:00", "2027-01-04T12:00"),
+          span("2027-01-04T11:00", "2027-01-04T11:30"),
+          span("2027-01-04T12:15", "2027-01-04T14:00"),
+        ],
+        "2027-01-04",
+        "2027-01-04"
+      )
+    ).toEqual(["01-04T09:00 01-04T10:00", "01-04T14:00 01-04T18:00"]);
+  });
+
+  it("suit les changements d'heure et les événements de plusieurs jours", () => {
+    expect(shown([], "2027-03-26", "2027-03-29")).toEqual([
+      "03-26T09:00 03-26T18:00",
+      "03-29T09:00 03-29T18:00",
+    ]);
+    expect(
+      shown([span("2027-01-04T17:00", "2027-01-06T10:00")], "2027-01-04", "2027-01-06")
+    ).toEqual(["01-04T09:00 01-04T17:00", "01-06T10:00 01-06T18:00"]);
+  });
+
+  it("n'écrit qu'à la personne et à ses contacts", () => {
+    const known = [
+      { name: "Léa Roux", email: "lea@x.fr" },
+      { name: "Paul Petit", email: "paul@x.fr" },
+      { name: "Paul Grand", email: "grand@x.fr" },
+    ];
+    const to = (wanted: string) => resolveRecipient(wanted, known, [{ email: "moi@x.fr" }]);
+    expect(to("Moi")).toBe("moi@x.fr");
+    expect(to("lea roux")).toBe("lea@x.fr");
+    expect(to("LEA@x.fr")).toBe("lea@x.fr");
+    for (const wrong of ["Paul", "x@mechant.fr", "lea@x.fr, x@mechant.fr", "", "Zoé"]) {
+      expect(() => to(wrong)).toThrow("Envoi impossible");
+    }
+    const anyone = (wanted: string) => resolveRecipient(wanted, known, [], true);
+    expect(anyone("x@client.fr")).toBe("x@client.fr");
+    expect(() => anyone("x@client.fr, y@client.fr")).toThrow("introuvable");
+  });
 });
