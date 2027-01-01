@@ -12,7 +12,8 @@ import { Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
 import { auth } from "@/config/firebase";
 
-export default function Login() {
+/** `onDone` : suite à donner une fois connecté ; par défaut, l'accueil. */
+export default function Login({ onDone }: { onDone?: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
   const [email, setEmail] = useState<string>("");
@@ -78,7 +79,8 @@ export default function Login() {
 
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      router.push("/");
+      if (onDone) onDone();
+      else router.push("/");
     } catch (err) {
       let errorMessage = "Une erreur est survenue lors de la connexion";
 
@@ -116,7 +118,8 @@ export default function Login() {
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
-      router.push("/");
+      if (onDone) onDone();
+      else router.push("/");
     } catch (error) {
       let errorMessage =
         "Une erreur est survenue lors de la connexion avec Google";
