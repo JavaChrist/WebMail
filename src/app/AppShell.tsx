@@ -11,7 +11,7 @@ import UpdateModal from "@/components/system/UpdateModal";
 import DialogHost from "@/components/DialogHost";
 
 /** Pages rendues seules : redirection de départ et authentification. */
-const BARE_PAGES = ["/", "/login", "/register"];
+const BARE_PAGES = ["/", "/login", "/register", "/autoriser"];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

@@ -792,6 +792,8 @@ export function MailProvider({
         if (!accountIds.includes(message.accountId)) {
           return showToast("Le compte de ce message a été supprimé", "error");
         }
+        // Un brouillon s'ouvre dans l'éditeur, comme depuis la liste.
+        if (message.isDraft) return openDraft(message);
         if (message.accountId === activeAccountId) {
           setSelectedFolderId(message.primaryFolderId);
         } else {
@@ -810,6 +812,7 @@ export function MailProvider({
     folders,
     linkedId,
     markReadMode,
+    openDraft,
     openMessage,
     selectAccount,
     showToast,
