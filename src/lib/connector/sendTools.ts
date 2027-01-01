@@ -81,7 +81,16 @@ export const addSendTools: ToolSet = (tool, context) => {
       if (!sender) throw new ApiError("Boîte d'envoi introuvable ou non autorisée");
       // « moi » : une boîte que la personne garde pour elle, si elle en a une.
       const own = [...all.filter((m) => !mine.includes(m)), ...mine];
-      const emails = to.map((t) => resolveRecipient(t, known, own, anyRecipient));
+      // Une réponse peut aussi nommer l'adresse de celui qui a écrit.
+      const replyTo = original?.data.replyTo;
+      const writers: { email?: string; name?: string }[] = replyTo?.length
+        ? replyTo
+        : [original?.data.from ?? {}];
+      const allowed = [
+        ...known,
+        ...writers.map((w) => ({ name: w.name ?? "", email: w.email ?? "" })),
+      ];
+      const emails = to.map((t) => resolveRecipient(t, allowed, own, anyRecipient));
       const message = await prepareMessage(uid, {
         mailbox: sender,
         mailboxes: all,

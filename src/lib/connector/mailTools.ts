@@ -194,7 +194,7 @@ export const addMailTools: ToolSet = (tool, scope) => {
     {
       title: "Chercher des emails",
       description:
-        "Emails du plus récent au plus ancien, avec un extrait. Sans critère : les derniers reçus. Sans dossier, le spam et la corbeille sont écartés. Si `continue_before` est rendu, rappeler avec `until` à cette valeur pour remonter plus loin.",
+        "Emails du plus récent au plus ancien, avec un extrait. Sans critère : les derniers reçus. Sans dossier, le spam et la corbeille sont écartés. Si `next_cursor` est rendu, rappeler avec les mêmes critères et `cursor` à cette valeur pour la suite.",
       kind: "read",
       input: {
         query: z
@@ -207,9 +207,10 @@ export const addMailTools: ToolSet = (tool, scope) => {
         since: z.string().optional().describe("Date ISO, heure de Paris sauf fuseau indiqué"),
         until: z.string().optional().describe("Date ISO, heure de Paris sauf fuseau indiqué"),
         limit: z.number().int().min(1).max(50).default(20),
+        cursor: z.string().optional().describe("Valeur de next_cursor de la réponse précédente"),
       },
     },
-    async ({ query, mailbox, folder, unread_only, since, until, limit }) => {
+    async ({ query, mailbox, folder, unread_only, since, until, limit, cursor }) => {
       const all = await boxesOf();
       const boxes = mailbox ? [pickMailbox(all, mailbox)] : all;
       const folders = new Map(
@@ -233,7 +234,9 @@ export const addMailTools: ToolSet = (tool, scope) => {
 
       const found: { id: string; data: DocumentData }[] = [];
       let scanned = 0;
-      let last: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+      // Le curseur est un email : deux messages de même date ne bloquent pas la suite.
+      let last: FirebaseFirestore.DocumentSnapshot | undefined;
+      if (cursor) last = await (await ownMessage(scope, cursor)).ref.get();
       let complete = false;
       while (!complete && found.length < limit && scanned < MAX_SCAN) {
         const snap = await (last ? base.startAfter(last) : base).limit(BATCH).get();
@@ -276,9 +279,7 @@ export const addMailTools: ToolSet = (tool, scope) => {
           draft: data.isDraft ? true : undefined,
           has_attachments: data.hasAttachments ? true : undefined,
         })),
-        // À la milliseconde : le dernier message peut revenir, mais aucun n'est sauté.
-        continue_before:
-          complete || !last ? undefined : last.data().timestamp.toDate().toISOString(),
+        next_cursor: complete ? undefined : last?.id,
       };
     }
   );
@@ -376,6 +377,10 @@ export const addMailTools: ToolSet = (tool, scope) => {
     },
     async (input) => {
       const previous = input.draft_id ? await ownDraft(scope, input.draft_id) : null;
+      // Récrire un transfert perdrait le message d'origine et ses pièces jointes.
+      if (previous?.data.forwardMessageId || previous?.data.attachments?.length) {
+        throw new ApiError("Ce brouillon a des pièces jointes ou un transfert : à modifier dans WebMail");
+      }
       const message = await prepare(input);
       const drafts = (await loadServerFolders(message.mailbox.id)).find(
         (f) => f.folderType === "drafts"
