@@ -23,6 +23,13 @@ describe("vCard", () => {
     expect(longest).toBeLessThanOrEqual(75);
   });
 
+  it("garde la catégorie, et ignore celles des autres logiciels", () => {
+    const pro: Contact = { ...contact, categorie: "professional" };
+    expect(parseVcf(contactsToVcf([pro]))).toEqual([pro]);
+    const [other] = parseVcf("BEGIN:VCARD\nFN:A\nCATEGORIES:myContacts\nEND:VCARD");
+    expect(other.categorie).toBe("other");
+  });
+
   it("lit les exports Google, Apple et Outlook", () => {
     const [google, outlook] = parseVcf(
       [

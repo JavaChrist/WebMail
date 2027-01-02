@@ -22,6 +22,7 @@ WebMail est une application de messagerie web moderne développée avec Next.js,
 - Recherche rapide de contacts
 - Personnes et envois automatiques (newsletters, notifications) séparés, fiches de même nom regroupées
 - Classement par nom, site de l'adresse, entreprise, ville ou catégorie
+- Ménage assisté : lots proposés, correspondants mis à l'abri d'après les messages envoyés, sauvegarde avant suppression
 - Sélection multiple : classer, exporter ou supprimer en une fois
 - Synchronisation avec Firebase
 - Interface intuitive de gestion des contacts

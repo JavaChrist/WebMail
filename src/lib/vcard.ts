@@ -1,4 +1,4 @@
-import type { Contact } from "@/types/contact";
+import { contactCategories, type Contact, type ContactCategory } from "@/types/contact";
 
 /** Import et export vCard 3.0 (lecture tolérante des versions 2.1 et 4.0). */
 
@@ -59,6 +59,10 @@ export function contactsToVcf(contacts: Contact[]): string {
           ? `ADR:;;${escapeValue(c.adresse)};${escapeValue(c.ville)};;${escapeValue(c.codePostal)};`
           : null,
         line("NOTE", c.notes),
+        line(
+          "CATEGORIES",
+          c.categorie === "other" ? "" : contactCategories[c.categorie]?.label
+        ),
         "END:VCARD",
       ]
         .filter((l): l is string => l !== null)
@@ -133,6 +137,15 @@ function parseCard(card: string): Contact | null {
           contact.codePostal = zip;
         }
         break;
+      case "CATEGORIES": {
+        // Seules les nôtres sont reprises : d'autres logiciels ont les leurs.
+        const labels = unescapeValue(value).toLowerCase().split(",");
+        const known = (Object.keys(contactCategories) as ContactCategory[]).find((key) =>
+          labels.includes(contactCategories[key].label.toLowerCase())
+        );
+        if (known) contact.categorie = known;
+        break;
+      }
       case "NOTE":
         contact.notes ||= unescapeValue(value);
         break;

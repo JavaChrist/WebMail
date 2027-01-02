@@ -95,8 +95,8 @@ async function addContacts(contacts: Contact[]): Promise<void> {
   );
 }
 
-export function exportContacts(contacts: Contact[]): void {
-  saveBlob(new Blob([contactsToVcf(contacts)], { type: "text/vcard" }), "contacts.vcf");
+export function exportContacts(contacts: Contact[], fileName = "contacts.vcf"): void {
+  saveBlob(new Blob([contactsToVcf(contacts)], { type: "text/vcard" }), fileName);
 }
 
 /** Importe un fichier vCard ; réimporter le même fichier n'ajoute rien. */

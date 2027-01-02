@@ -30,9 +30,9 @@ export interface ContactEntry {
 }
 
 const AUTOMATIC_NAME =
-  /(no|not|ne|nepas|pas)[-_.]?(reply|reponse|repondre)|^(news|newsletters?|notifications?|notify|alerts?|updates?|mailer|mailing|marketing|promo(tion)?s?|offers?|offres?|invoice|receipts?|bounces?)([-_.+\d]|$)/;
+  /(no|not|ne|nepas|pas)[-_.]?(reply|response|reponse|repondre)|acct_|^(news|newsletters?|notify|alerts?|mailer|mailing|marketing|promo(tion)?s?|offers?|offres?|invoice|receipts?|bounces?)([-_.+\d]|$)|(^|[-_.])(notifications?|updates?|confirmation|tracking|messages?)([-_.+\d]|$)/;
 const AUTOMATIC_DOMAIN =
-  /^(news|newsletters?|notice|notifications?|notify|promo|offers?|deals|marketing|mkt|mc|e?mail|e|reply|communication|information|noreply)\.[^.]+\.[^.]+|(^|\.)(facebookmail\.com|privaterelay\.appleid\.com|noreply\.github\.com)$/;
+  /^(news|newsletters?|notice|notifications?|notify|promo|offers?|deals|marketing|mkt|mc|e?mail|e|reply|communication|information|noreply|satisfaction|send|accounts?|actus?|auto|automail)\.[^.]+\.[^.]+|(^|\.)(facebookmail\.com|privaterelay\.appleid\.com|noreply\.github\.com|shopifyemail\.com|substack\.com|shipup\.co)$/;
 
 /**
  * Vrai pour une adresse d'envoi automatique (newsletter, notification, facture),
