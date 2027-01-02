@@ -4,26 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Popover } from "@headlessui/react";
-import {
-  Calendar,
-  LayoutDashboard,
-  ListTodo,
-  LogOut,
-  Mail,
-  Settings,
-  Users,
-} from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
+import { useSettings } from "@/context/SettingsContext";
+import type { AppPath } from "@/lib/apps";
 import { signOutHere } from "@/lib/session";
+import { APPS } from "./apps";
 import IconTile from "@/components/settings/IconTile";
 import { openSettings } from "@/lib/settingsLink";
-
-const APPS = [
-  { href: "/email", icon: Mail, label: "Courrier", color: "#1D64C8" },
-  { href: "/calendar", icon: Calendar, label: "Agenda", color: "#0F766E" },
-  { href: "/tasks", icon: ListTodo, label: "Tâches", color: "#4338CA" },
-  { href: "/contacts", icon: Users, label: "Contacts", color: "#A16207" },
-  { href: "/app", icon: LayoutDashboard, label: "Accueil", color: "#C2410C" },
-];
 
 const ITEM =
   "flex flex-col items-center justify-center gap-1 rounded-[10px] text-[11px] font-medium transition-colors";
@@ -32,8 +19,10 @@ const ITEM =
 export default function AppRail() {
   const pathname = usePathname();
   const router = useRouter();
+  const { apps, hiddenApps } = useSettings().settings.general;
 
-  const link = ({ href, icon: Icon, label }: (typeof APPS)[number], size: string) => {
+  const link = (href: AppPath, size: string) => {
+    const { icon: Icon, label } = APPS[href];
     const active = pathname === href;
     return (
       <Link
@@ -81,7 +70,7 @@ export default function AppRail() {
             {({ close }) => (
               <>
                 <div className="flex flex-1 flex-col gap-1 p-3">
-                  {APPS.map(({ href, icon, label, color }) => (
+                  {apps.map((href) => (
                     <Link
                       key={href}
                       href={href}
@@ -89,8 +78,8 @@ export default function AppRail() {
                       aria-current={pathname === href ? "page" : undefined}
                       className="flex items-center gap-3.5 rounded-xl p-2 text-sm font-medium hover:bg-subtle"
                     >
-                      <IconTile icon={icon} color={color} large />
-                      {label}
+                      <IconTile icon={APPS[href].icon} color={APPS[href].color} large />
+                      {APPS[href].label}
                     </Link>
                   ))}
                 </div>
@@ -117,7 +106,9 @@ export default function AppRail() {
             )}
           </Popover.Panel>
         </Popover>
-        {APPS.map((item) => link(item, "w-[60px] min-h-[52px] flex-none"))}
+        {apps
+          .filter((path) => !hiddenApps.includes(path))
+          .map((path) => link(path, "w-[60px] min-h-[52px] flex-none"))}
         <span className="flex-1" />
         {settings("w-[60px] min-h-[52px] flex-none")}
         <button
@@ -134,7 +125,8 @@ export default function AppRail() {
         aria-label="Applications"
         className="order-last flex flex-none gap-0.5 bg-rail px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-rail-text md:hidden"
       >
-        {APPS.map((item) => link(item, "min-h-[48px] min-w-0 flex-1"))}
+        {/* Sans menu du logo ici, toutes les applications restent à portée. */}
+        {apps.map((path) => link(path, "min-h-[48px] min-w-0 flex-1"))}
         {settings("min-h-[48px] min-w-0 flex-1")}
       </nav>
     </>

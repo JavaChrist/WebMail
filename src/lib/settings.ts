@@ -1,4 +1,5 @@
 /** Réglages de l'application : valeurs permises, valeurs par défaut, contrôle. */
+import { APP_PATHS, readAppOrder, readHiddenApps } from "./apps";
 import { homeBlock, readHomeBlocks } from "./homeBlocks";
 import { SHORTCUT_PROFILES, type ShortcutProfile } from "./shortcuts";
 import { readAways } from "./mail/away";
@@ -77,7 +78,9 @@ const RULES = {
     imageFit: oneOf(["contain", "cover"] as const),
     density: oneOf(["comfortable", "compact"] as const),
     textSize: oneOf(["normal", "large", "xlarge"] as const),
-    startPage: oneOf(["/email", "/app", "/calendar", "/tasks", "/contacts"] as const),
+    startPage: oneOf(APP_PATHS),
+    apps: readAppOrder,
+    hiddenApps: readHiddenApps,
     homeBlocks: readHomeBlocks,
     shortcuts: oneOf(Object.keys(SHORTCUT_PROFILES) as ShortcutProfile[]),
   },
@@ -151,6 +154,8 @@ export const DEFAULT_SETTINGS: Settings = {
     density: "comfortable",
     textSize: "normal",
     startPage: "/email",
+    apps: [...APP_PATHS],
+    hiddenApps: [],
     homeBlocks: [homeBlock("unread"), homeBlock("today"), homeBlock("tasks")],
     shortcuts: "ionos",
   },
