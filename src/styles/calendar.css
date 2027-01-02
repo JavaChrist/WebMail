@@ -17,6 +17,8 @@
   white-space: nowrap;
 }
 .rbc-toolbar .rbc-toolbar-label {
+  color: var(--on-bg);
+  text-shadow: var(--on-bg-shadow);
   font-family: var(--font-title), var(--font-inter), sans-serif;
   font-size: 1.25rem;
   font-weight: 600;

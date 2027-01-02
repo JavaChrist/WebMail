@@ -81,7 +81,7 @@ export default function AppPage() {
 
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-5 p-4 sm:p-8">
-      <h1 className="font-title text-[1.75rem] font-semibold first-letter:uppercase">
+      <h1 className="on-bg font-title text-[1.75rem] font-semibold first-letter:uppercase">
         {format(new Date(), "EEEE d MMMM", { locale: fr })}
       </h1>
 

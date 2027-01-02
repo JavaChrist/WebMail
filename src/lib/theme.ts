@@ -3,6 +3,7 @@ import { ACCENTS, type Background, type Settings } from "./settings";
 /** Image de fond importée : gardée sur l'appareil, trop lourde à synchroniser. */
 export interface CustomImage {
   url: string;
+  /** Image sombre : seuls les textes posés directement dessus passent en blanc. */
   dark: boolean;
 }
 
@@ -52,15 +53,14 @@ export function buildTheme(
   image: CustomImage | null
 ): Theme {
   const custom = background === "image" ? image : null;
-  const dark = background === "sombre" || background === "nuit" || !!custom?.dark;
+  const dark = background === "sombre" || background === "nuit";
   const base = dark
     ? PALETTES.sombre
     : background === "blanc" || background === "solarise"
     ? PALETTES[background]
     : PALETTES.gris;
   const color = ACCENTS[accent];
-  // Un voile garde les titres lisibles, quelle que soit la photo.
-  const veil = `color-mix(in srgb, ${base.bg} 55%, transparent)`;
+  const lightOnImage = !!custom?.dark;
   return {
     dark,
     vars: {
@@ -74,9 +74,14 @@ export function buildTheme(
       "--t": base.text,
       "--m": base.muted,
       "--l": base.line,
-      "--bg-image": custom
-        ? `linear-gradient(${veil}, ${veil}), url("${custom.url}")`
-        : GRADIENTS[background] ?? "none",
+      "--on-bg": lightOnImage ? "#FFFFFF" : base.text,
+      // Détache les titres de la photo, quelle qu'elle soit.
+      "--on-bg-shadow": custom
+        ? lightOnImage
+          ? "0 1px 3px rgb(0 0 0 / 0.75)"
+          : "0 0 6px rgb(255 255 255 / 0.9)"
+        : "none",
+      "--bg-image": custom ? `url("${custom.url}")` : GRADIENTS[background] ?? "none",
       "--row-y": density === "compact" ? "0.4rem" : "0.8rem",
       "font-size": TEXT_SIZES[textSize],
       "color-scheme": dark ? "dark" : "light",
