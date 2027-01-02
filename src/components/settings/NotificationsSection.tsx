@@ -83,9 +83,8 @@ export default function NotificationsSection({ showToast }: SectionProps) {
       >
         {support === "install" && (
           <Note>
-            Sur iPhone et iPad, ajoutez d&apos;abord WebMail à l&apos;écran d&apos;accueil : dans
-            Safari, touchez Partager, puis « Sur l&apos;écran d&apos;accueil ». Ouvrez ensuite
-            WebMail depuis cette icône et revenez ici.
+            Dans Safari, touchez Partager, puis « Sur l&apos;écran d&apos;accueil », et
+            ouvrez WebMail depuis cette icône.
           </Note>
         )}
         {support === "none" && (
@@ -93,8 +92,8 @@ export default function NotificationsSection({ showToast }: SectionProps) {
         )}
         {blocked && (
           <Note>
-            Votre navigateur bloque les notifications de WebMail. Autorisez-les dans les réglages
-            du site (icône à gauche de l&apos;adresse), puis rechargez la page.
+            Notifications bloquées : autorisez-les avec l&apos;icône à gauche de l&apos;adresse, puis
+            rechargez la page.
           </Note>
         )}
         {support === "ready" && (
@@ -108,7 +107,6 @@ export default function NotificationsSection({ showToast }: SectionProps) {
               <>
                 <Radios
                   title="Contenu"
-                  hint="Une notification peut s'afficher sur l'écran verrouillé."
                   value={detail ? "full" : "discreet"}
                   choices={[
                     { value: "full", label: "Expéditeur et objet" },
@@ -128,21 +126,7 @@ export default function NotificationsSection({ showToast }: SectionProps) {
             )}
           </fieldset>
         )}
-        <p className="text-[13px] text-muted">
-          Chaque appareil a son propre choix. Les messages rangés ailleurs ou marqués comme lus par
-          vos règles ne sont pas annoncés.
-        </p>
-      </Card>
-
-      <Card
-        title="Relève automatique"
-        description="Toutes les 5 minutes, WebMail ouvert ou fermé"
-      >
-        <p className="text-sm">
-          Vos boîtes sont relevées toutes les 5 minutes : le tri par vos règles et l&apos;anti-spam
-          se font sans attendre l&apos;ouverture de WebMail. Une notification peut donc arriver
-          quelques minutes après l&apos;email.
-        </p>
+        <p className="text-[13px] text-muted">Relève automatique toutes les 5 minutes.</p>
       </Card>
     </>
   );

@@ -83,8 +83,7 @@ export default function SecuritySection({ accounts, onEditAccount, showToast }: 
             </Rows>
           ) : (
             <p className="text-[13px] text-muted">
-              Aucun expéditeur autorisé. Le bouton « Toujours pour cet expéditeur »
-              d&apos;un message l&apos;ajoute ici.
+              Aucun expéditeur autorisé.
             </p>
           ))}
       </Card>
@@ -110,16 +109,14 @@ export default function SecuritySection({ accounts, onEditAccount, showToast }: 
           </>
         ) : (
           <p className="text-sm text-muted">
-            Vous vous connectez avec Google : le mot de passe se change dans votre
-            compte Google.
+            Il se change dans votre compte Google.
           </p>
         )}
       </Card>
 
       <Card title="Mot de passe de vos boîtes" description="Celui de chaque adresse email">
         <Note>
-          Ce mot de passe se change chez votre hébergeur. Indiquez ensuite le nouveau
-          ici pour que WebMail continue de recevoir.
+          À changer chez votre hébergeur, puis ici.
         </Note>
         {accounts.length > 0 && (
           <Rows>

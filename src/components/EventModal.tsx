@@ -15,6 +15,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
+import { askConfirm } from "@/lib/dialogs";
 
 interface CalendarEvent {
   id: string;
@@ -64,7 +65,6 @@ export default function EventModal({
   >("meeting");
   const [start, setStart] = useState<Date>(new Date());
   const [end, setEnd] = useState<Date>(new Date());
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
     if (selectedEvent) {
@@ -116,12 +116,17 @@ export default function EventModal({
   };
 
   const handleDelete = async () => {
-    if (selectedEvent) {
-      setShowDeleteConfirm(false);
-      // Rester ouvert jusqu'au bout retient la mise à jour, qui couperait la requête.
-      await onDelete(selectedEvent);
-      onClose();
-    }
+    const sure =
+      selectedEvent &&
+      (await askConfirm({
+        title: "Supprimer ce rendez-vous ?",
+        confirmLabel: "Supprimer",
+        destructive: true,
+      }));
+    if (!sure) return;
+    // Rester ouvert jusqu'au bout retient la mise à jour, qui couperait la requête.
+    await onDelete(selectedEvent);
+    onClose();
   };
 
   return (
@@ -262,7 +267,7 @@ export default function EventModal({
             {selectedEvent && (
               <button
                 type="button"
-                onClick={() => setShowDeleteConfirm(true)}
+                onClick={handleDelete}
                 className="px-4 py-2 text-sm font-medium text-red-700 bg-red-100 hover:bg-red-200 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
               >
                 Supprimer
@@ -284,33 +289,6 @@ export default function EventModal({
             </button>
           </div>
         </form>
-
-        {showDeleteConfirm && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
-            <div className="bg-surface text-ink p-4 md:p-6 rounded-lg w-full max-w-md">
-              <h3 className="text-lg md:text-xl font-bold mb-4">
-                Confirmer la suppression
-              </h3>
-              <p className="text-muted mb-6">
-                Êtes-vous sûr de vouloir supprimer cet événement ?
-              </p>
-              <div className="flex flex-col sm:flex-row gap-4 justify-end">
-                <button
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className="px-4 py-2 text-sm font-medium text-ink bg-subtle hover:bg-line rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-line"
-                >
-                  Annuler
-                </button>
-                <button
-                  onClick={handleDelete}
-                  className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
-                >
-                  Supprimer
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

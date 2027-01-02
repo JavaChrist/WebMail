@@ -16,22 +16,22 @@ const LOTS: { key: Exclude<keyof CleanupLots, "kept">; title: string; text: stri
   {
     key: "automatic",
     title: "Envois automatiques",
-    text: "Adresses no-reply, newsletters, notifications et factures. Cochés d'office.",
+    text: "No-reply, newsletters, notifications, factures",
   },
   {
     key: "duplicates",
     title: "Doublons exacts",
-    text: "Même adresse qu'une autre fiche, qui reste. Cochés d'office.",
+    text: "Même adresse qu'une autre fiche, qui reste",
   },
   {
     key: "services",
     title: "Enseignes et services",
-    text: "Adresses du type contact@ ou support@ à qui vous n'avez jamais écrit.",
+    text: "contact@, support@… jamais contactés",
   },
   {
     key: "unknown",
     title: "Autres, jamais contactés",
-    text: "Peut contenir de vraies personnes qui vous ont écrit, et des indésirables. À regarder.",
+    text: "Peut contenir de vraies personnes",
   },
 ];
 
@@ -143,10 +143,7 @@ export default function ContactCleanup({
     >
       {error ? (
         <div className="flex flex-col items-start gap-3 py-6 text-sm">
-          <p>
-            Vos messages envoyés n&apos;ont pas pu être lus ({error}). Sans eux, impossible de
-            savoir à qui vous avez déjà écrit : rien n&apos;est proposé.
-          </p>
+          <p>Vos messages envoyés n&apos;ont pas pu être lus : {error}</p>
           <button type="button" onClick={load} className={SECONDARY_BUTTON}>
             Réessayer
           </button>
@@ -154,8 +151,7 @@ export default function ContactCleanup({
       ) : !lots ? (
         <div className="flex items-center gap-3 py-10 text-sm text-muted">
           <span className="h-5 w-5 flex-none animate-spin rounded-full border-b-2 border-t-2 border-accent-text" />
-          Lecture de vos messages envoyés, pour mettre à l&apos;abri les personnes à qui vous
-          avez écrit…
+          Lecture de vos messages envoyés…
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -165,8 +161,7 @@ export default function ContactCleanup({
               <strong className="font-semibold">
                 {lots.kept.length} fiche{lots.kept.length > 1 ? "s" : ""} à l&apos;abri
               </strong>{" "}
-              : vous leur avez déjà écrit, ou vous les avez classées ou complétées. Une sauvegarde
-              du carnet entier est téléchargée avant toute suppression.
+              : déjà contactées, classées ou complétées
             </span>
           </p>
           {LOTS.map(({ key, title, text }) => {

@@ -238,14 +238,11 @@ export default function MailSidebar({
 
     <MailConfirmModal
       isOpen={!!confirmEmpty}
-      title="Vider la corbeille"
+      title={emptyCount ? `Vider la corbeille (${emptyCount}) ?` : "Vider la corbeille ?"}
       destructive
       confirmLabel="Vider"
       loading={emptying}
 
-      message={`${
-        emptyCount ? `Les ${emptyCount} message(s)` : "Tous les messages"
-      } de la corbeille seront supprimés définitivement, y compris sur votre serveur de messagerie. Action irréversible.`}
       onCancel={() => setConfirmEmpty(null)}
       onConfirm={async () => {
         setEmptying(true);

@@ -162,9 +162,7 @@ export default function SnippetModal({
             <AlertTriangle size={18} className="mt-0.5 flex-none text-amber-500" />
             <span>
               {hidden > 1 ? `${hidden} images ne s'afficheront` : "Une image ne s'affichera"}{" "}
-              pas chez vos destinataires : elle{hidden > 1 ? "s sont réservées" : " est réservée"} à
-              votre ancien webmail. Cliquez sur l&apos;image puis « Remplacer », ou
-              copiez-la depuis un message reçu et collez-la ici.
+              pas chez vos destinataires. Cliquez dessus, puis « Remplacer ».
             </span>
           </div>
         )}

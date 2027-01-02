@@ -55,7 +55,6 @@ export default function AdvancedCard({ showToast }: Pick<SectionProps, "showToas
       />
       <Group
         title="Toujours ajouter en copie cachée (Cci)"
-        hint="L'adresse est ajoutée à chaque message et réponse ; vous pouvez l'enlever avant l'envoi."
       >
         <form onSubmit={saveBcc} className="flex flex-wrap items-center gap-2">
           <input
@@ -84,13 +83,13 @@ export default function AdvancedCard({ showToast }: Pick<SectionProps, "showToas
         </form>
       </Group>
       <Toggle
-        label="Supprimer définitivement, sans passer par la corbeille (une confirmation est demandée)"
+        label="Supprimer sans passer par la corbeille"
         checked={deleteForever}
         onChange={(value) => update("mail", { deleteForever: value })}
       />
       <Group
         title="Liens d'adresse"
-        hint="Un clic sur une adresse email d'un site ouvrira un nouveau message ici. À faire sur chaque ordinateur."
+        hint="Écrire depuis WebMail en cliquant sur une adresse email d'un site"
       >
         <button type="button" onClick={register} className={SECONDARY_BUTTON}>
           <AtSign size={17} />

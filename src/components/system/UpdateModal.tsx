@@ -72,11 +72,6 @@ export default function UpdateModal() {
           <Dialog.Title className="text-lg font-semibold">
             Nouvelle version disponible
           </Dialog.Title>
-          <Dialog.Description
-            className="mt-2 text-sm leading-6 text-muted"
-          >
-            Mettez à jour pour profiter des dernières améliorations.
-          </Dialog.Description>
           <div className="mt-6 flex justify-end gap-2">
             <button
               type="button"

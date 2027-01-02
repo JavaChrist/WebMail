@@ -54,7 +54,7 @@ export default function GeneralSection({ showToast }: SectionProps) {
           </div>
         </Group>
 
-        <Group title="Fond" hint="Uni, dégradé, ou votre propre image.">
+        <Group title="Fond">
           <div className="flex flex-wrap gap-3.5">
             {backgrounds.map(({ id, label, preview }) => (
               <button
@@ -89,7 +89,7 @@ export default function GeneralSection({ showToast }: SectionProps) {
             />
           </label>
           <p className="text-[13px] text-muted">
-            L&apos;image reste sur cet appareil. Les autres réglages vous suivent partout.
+            L&apos;image reste sur cet appareil.
           </p>
         </Group>
 

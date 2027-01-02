@@ -205,7 +205,7 @@ export default function MyCalendar() {
 
   const handleSelect = ({ start, end }: { start: Date; end: Date }) => {
     if (!isAuthenticated) {
-      showNotice("Agenda", "Vous devez être connecté pour créer un événement");
+      showNotice("Connectez-vous pour créer un rendez-vous");
       return;
     }
     setSelectedEvent(undefined);
@@ -215,7 +215,7 @@ export default function MyCalendar() {
 
   const handleEventClick = (event: CalendarEvent) => {
     if (!isAuthenticated) {
-      showNotice("Agenda", "Vous devez être connecté pour modifier un événement");
+      showNotice("Connectez-vous pour modifier un rendez-vous");
       return;
     }
     setSelectedEvent(event);
@@ -226,7 +226,7 @@ export default function MyCalendar() {
   const handleSaveEvent = async (eventData: CalendarEvent) => {
     if (!auth.currentUser) {
       console.error("Utilisateur non authentifié");
-      showNotice("Agenda", "Vous devez être connecté pour sauvegarder un événement");
+      showNotice("Connectez-vous pour enregistrer un rendez-vous");
       return;
     }
 
@@ -249,14 +249,14 @@ export default function MyCalendar() {
       setIsModalOpen(false);
     } catch (error) {
       console.error("Erreur lors de la sauvegarde de l'événement:", error);
-      showNotice("L'événement n'a pas été enregistré", "Veuillez réessayer.");
+      showNotice("Le rendez-vous n'a pas été enregistré");
     }
   };
 
   const handleDeleteEvent = async (eventToDelete: CalendarEvent) => {
     if (!auth.currentUser) {
       console.error("Utilisateur non authentifié");
-      showNotice("Agenda", "Vous devez être connecté pour supprimer un événement");
+      showNotice("Connectez-vous pour supprimer un rendez-vous");
       return;
     }
 
@@ -266,7 +266,7 @@ export default function MyCalendar() {
       setIsModalOpen(false);
     } catch (error) {
       console.error("Erreur lors de la suppression de l'événement:", error);
-      showNotice("L'événement n'a pas été supprimé", "Veuillez réessayer.");
+      showNotice("Le rendez-vous n'a pas été supprimé");
     }
   };
 

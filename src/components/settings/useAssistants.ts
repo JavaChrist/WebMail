@@ -50,13 +50,9 @@ export function useAssistants(showToast: SectionProps["showToast"]) {
     [showToast]
   );
 
-  const disconnect = async ({ id, name, kind }: Connection) => {
+  const disconnect = async ({ id, name }: Connection) => {
     const ok = await askConfirm({
       title: `Déconnecter ${name} ?`,
-      message:
-        kind === "key"
-          ? `La clé de ${name} ne marchera plus. Pour le reconnecter, il faudra en créer une autre.`
-          : `${name} n'aura plus accès à vos emails, votre agenda et vos contacts.`,
       confirmLabel: "Déconnecter",
       destructive: true,
     });

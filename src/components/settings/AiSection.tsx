@@ -34,19 +34,17 @@ export default function AiSection({ accounts, showToast }: SectionProps) {
           onChange={(value) => update("ai", { enabled: value })}
         />
         <p className="text-[13px] text-muted">
-          Quand vous utilisez l&apos;assistant, le texte du message concerné est envoyé
-          au service d&apos;IA. Rien n&apos;est envoyé tant que vous ne cliquez
-          pas, sauf si vous activez le résumé automatique.
+          Le texte du message est envoyé au service d&apos;IA quand vous cliquez, ou
+          d&apos;office pour les résumés automatiques.
         </p>
       </Card>
       {settings.ai.enabled && (
         <Card title="Résumés" description="L'essentiel d'un message en quelques phrases" open>
           <Group
             title="Résumé automatique"
-            hint={`Résume d'office les ${MAX_SUMMARIES} messages les plus récents de la boîte de réception affichée`}
           >
             <Toggle
-              label="Résumer automatiquement les messages récents"
+              label={`Résumer d'office les ${MAX_SUMMARIES} derniers messages reçus`}
               checked={ai.summaryAuto}
               onChange={(value) => update("ai", { summaryAuto: value })}
             />
@@ -64,7 +62,6 @@ export default function AiSection({ accounts, showToast }: SectionProps) {
           />
           <Group
             title="Exclus du résumé automatique"
-            hint="Leurs messages ne sont jamais envoyés d'office à l'assistant"
           >
             <SenderList
               senders={ai.summaryExcluded}

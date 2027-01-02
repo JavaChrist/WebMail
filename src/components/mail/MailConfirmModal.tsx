@@ -8,7 +8,6 @@ import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 interface MailConfirmModalProps {
   isOpen: boolean;
   title: string;
-  message: string;
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
@@ -24,7 +23,6 @@ interface MailConfirmModalProps {
 export default function MailConfirmModal({
   isOpen,
   title,
-  message,
   confirmLabel = "Confirmer",
   cancelLabel = "Annuler",
   destructive = false,
@@ -59,22 +57,6 @@ export default function MailConfirmModal({
         </span>
       }
     >
-        <div
-          className={`flex items-start gap-3 p-3 rounded-lg text-sm ${
-            destructive
-              ? "bg-red-500/10"
-              : "bg-subtle"
-          }`}
-        >
-          {destructive && (
-            <AlertTriangle
-              size={18}
-              className="text-red-500 flex-shrink-0 mt-0.5"
-            />
-          )}
-          <p>{message}</p>
-        </div>
-
         {requireText && (
           <div className="mt-4">
             {requireTextLabel && (

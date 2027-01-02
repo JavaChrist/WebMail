@@ -88,7 +88,7 @@ export default function DocumentsCard({ showToast }: Pick<SectionProps, "showToa
       d.approved ||
       (await askConfirm({
         title: `Approuver « ${d.title} » ?`,
-        message: `Votre assistant pourra envoyer ${d.filename} (version ${d.version}) à tout appelant qui le demande. N'approuvez ni devis, ni contrat, ni document confidentiel.`,
+        message: "L'assistant pourra l'envoyer à tout appelant.",
         confirmLabel: "Approuver",
       }));
     if (ok) {
@@ -99,7 +99,6 @@ export default function DocumentsCard({ showToast }: Pick<SectionProps, "showToa
   const remove = async (d: CommercialDocument) => {
     const ok = await askConfirm({
       title: `Supprimer « ${d.title} » ?`,
-      message: "Toutes ses versions seront supprimées.",
       confirmLabel: "Supprimer",
       destructive: true,
     });
@@ -178,7 +177,7 @@ export default function DocumentsCard({ showToast }: Pick<SectionProps, "showToa
       <form onSubmit={save} className="flex flex-col gap-4">
         <Group
           title={form.id ? "Nouvelle version" : "Ajouter un document"}
-          hint="PDF de 3 Mo au plus. Chaque modification est à approuver de nouveau."
+          hint="PDF, 3 Mo au plus"
         >
           {field("title", "Titre, pour l'assistant")}
           {field("subject", "Objet de l'email")}

@@ -19,7 +19,6 @@ import {
   Download,
   Eye,
   Loader2,
-  Languages,
   MoreHorizontal,
   Printer,
   FileDown,
@@ -40,6 +39,7 @@ import MailConfirmModal from "./MailConfirmModal";
 import MailBody from "./MailBody";
 import MailSummaryBox from "./MailSummaryBox";
 import ReadAloudButton from "./ReadAloudButton";
+import TranslateButton from "./TranslateButton";
 import { canSpeak } from "@/lib/mail/speech";
 import { apiFetch } from "@/lib/mail/apiClient";
 import { addressLabel, type ReplyMode } from "@/lib/mail/compose";
@@ -261,25 +261,6 @@ export default function MailMessageView() {
           <Reply size={19} />,
           "hidden sm:flex"
         )}
-        {aiEnabled &&
-          actionBtn(
-            () => {
-              reading.stop();
-              if (translation.active) translation.showOriginal();
-              else translation.translate();
-            },
-            translation.active ? "Voir l'original" : `Traduire en ${targetLang}`,
-            translation.loading ? (
-              <Loader2 size={19} className="animate-spin" />
-            ) : (
-              <Languages
-                size={19}
-                className={translation.active ? "text-accent-text" : ""}
-              />
-            ),
-            "",
-            translation.loading && !translation.active
-          )}
         <button
           ref={moreAnchorRef}
           type="button"
@@ -327,39 +308,16 @@ export default function MailMessageView() {
         {!message.isDraft && (aiEnabled || canSpeak()) && (
           <div className="flex flex-wrap gap-2 px-4 pt-4 sm:px-8">
             {aiEnabled && <MailSummaryBox message={message} />}
+            {aiEnabled && (
+              <TranslateButton
+                translation={translation}
+                lang={targetLang}
+                onClick={reading.stop}
+              />
+            )}
             {canSpeak() && (
               <ReadAloudButton reading={reading} disabled={translation.loading} />
             )}
-          </div>
-        )}
-
-        {(translation.active || translation.loading) && (
-          <div className="px-4 pt-5 sm:px-8">
-            <div
-              role="status"
-              className="flex max-w-[796px] flex-wrap items-center gap-x-2 rounded-[10px] bg-accent-soft py-1.5 pl-3.5 pr-1.5 text-[13px]"
-            >
-              {translation.loading ? (
-                <Loader2 size={17} className="flex-none animate-spin text-accent-text" />
-              ) : (
-                <Languages size={17} className="flex-none text-accent-text" />
-              )}
-              <span className="min-w-0 flex-1">
-                {translation.loading
-                  ? `Traduction en ${targetLang}… ${translation.progress} %`
-                  : `Traduit en ${targetLang} par l'assistant IA`}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  reading.stop();
-                  translation.showOriginal();
-                }}
-                className="min-h-[36px] rounded-lg px-2.5 font-semibold text-accent-text hover:bg-subtle"
-              >
-                {translation.active ? "Voir l'original" : "Annuler"}
-              </button>
-            </div>
           </div>
         )}
 
@@ -518,12 +476,9 @@ export default function MailMessageView() {
 
       <MailConfirmModal
         isOpen={blockOpen}
-        title="Bloquer l'expéditeur"
+        title={`Bloquer ${message.from.email || "cet expéditeur"} ?`}
         destructive
         confirmLabel="Bloquer et signaler"
-        message={`Bloquer « ${
-          message.from.email || "cet expéditeur"
-        } » ? Ce message sera déplacé dans le Spam et l'adresse sera ajoutée à votre liste d'expéditeurs bloqués.`}
         onCancel={() => setBlockOpen(false)}
         onConfirm={async () => {
           setBlockOpen(false);
