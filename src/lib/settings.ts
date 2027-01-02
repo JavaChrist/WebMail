@@ -95,7 +95,7 @@ const RULES = {
     fontFamily: oneOf(FONTS),
     fontSize: oneOf(FONT_SIZES),
     fontColor: hexColor,
-    sendDelay: oneOf([0, 5, 10] as const),
+    sendDelay: oneOf([0, 5, 10, 60] as const),
     rules: readRules,
     aways: readAways,
     safeSenders: texts(500),

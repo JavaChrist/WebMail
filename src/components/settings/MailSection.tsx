@@ -198,14 +198,15 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
         )}
         <Radios
           title="Annuler l'envoi"
-          value={String(mail.sendDelay) as "0" | "5" | "10"}
+          value={String(mail.sendDelay) as "0" | "5" | "10" | "60"}
           choices={[
             { value: "0", label: "Sans délai" },
             { value: "5", label: "5 secondes" },
             { value: "10", label: "10 secondes" },
+            { value: "60", label: "1 minute" },
           ]}
           onChange={(value) =>
-            update("mail", { sendDelay: Number(value) as 0 | 5 | 10 })
+            update("mail", { sendDelay: Number(value) as 0 | 5 | 10 | 60 })
           }
         />
         <div className="flex flex-col">
