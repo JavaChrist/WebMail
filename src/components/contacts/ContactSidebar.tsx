@@ -3,6 +3,7 @@ import {
   Briefcase,
   Download,
   Heart,
+  Sparkles,
   Tag,
   Upload,
   UserPlus,
@@ -39,6 +40,7 @@ export default function ContactSidebar({
   view,
   onView,
   onCreate,
+  onCleanup,
   onImport,
   onExport,
 }: {
@@ -47,6 +49,7 @@ export default function ContactSidebar({
   view: ContactView | null;
   onView: (view: ContactView) => void;
   onCreate: () => void;
+  onCleanup: () => void;
   onImport: (file: File) => void;
   onExport: () => void;
 }) {
@@ -95,6 +98,14 @@ export default function ContactSidebar({
       </nav>
 
       <div className="flex-none border-t p-2">
+        <button
+          type="button"
+          onClick={onCleanup}
+          className={`${LINE} font-semibold text-accent-text hover:bg-subtle`}
+        >
+          <Sparkles size={16} className="flex-none" />
+          Faire le ménage
+        </button>
         <label
           className={`${LINE} cursor-pointer text-muted focus-within:ring-2 focus-within:ring-accent-text hover:bg-subtle`}
         >

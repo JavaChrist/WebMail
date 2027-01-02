@@ -34,6 +34,9 @@ describe("carnet d'adresses", () => {
     "invoice+statements+acct_1@paiement.test",
     "hello@news.boutique.test",
     "offres@e.boutique.test",
+    "failed-payments+acct_1@stripe.com",
+    "order-update@boutique.test",
+    "google-noreply@outil.test",
     "abc_at_boutique@privaterelay.appleid.com",
   ])("reconnaît un envoi automatique : %s", (email) => {
     expect(isAutomatic(contact({ email }))).toBe(true);

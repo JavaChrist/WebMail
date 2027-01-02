@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { format } from "date-fns";
 import { ContactRound, PanelLeft, Search, UserPlus, X } from "lucide-react";
 import { auth } from "@/config/firebase";
+import ContactCleanup from "@/components/contacts/ContactCleanup";
 import ContactDetail from "@/components/contacts/ContactDetail";
 import ContactList from "@/components/contacts/ContactList";
 import ContactModal from "@/components/contacts/ContactModal";
@@ -44,6 +46,7 @@ export default function ContactsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   /** Saisie ouverte : une fiche, ou "new". */
   const [editing, setEditing] = useState<Contact | "new" | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -132,7 +135,11 @@ export default function ContactsPage() {
       confirmLabel: count > 1 ? `Supprimer les ${count}` : "Supprimer",
       destructive: true,
     });
-    if (!confirmed) return;
+    if (confirmed) await erase(targets);
+  };
+
+  const erase = async (targets: Contact[]): Promise<boolean> => {
+    const count = targets.length;
     const ids = new Set(targets.map((c) => c.id!));
     try {
       await deleteContacts([...ids]);
@@ -143,12 +150,26 @@ export default function ContactsPage() {
         setOpenId(openEntry?.contacts.find((c) => !ids.has(c.id!))?.id ?? null);
       }
       notify(count > 1 ? `${count} contacts supprimés` : "Contact supprimé");
+      return true;
     } catch (error) {
       console.error("Erreur lors de la suppression des contacts:", error);
       notify("La suppression a échoué", true);
       // Une partie des lots a pu passer.
       await reload();
+      return false;
     }
+  };
+
+  const cleanUp = async (targets: Contact[]) => {
+    const fileName = `contacts-sauvegarde-${format(new Date(), "yyyy-MM-dd-HHmm")}.vcf`;
+    exportContacts(contacts, fileName);
+    const confirmed = await askConfirm({
+      title: `Supprimer ${plural(targets.length, "contact")} ?`,
+      message: `La sauvegarde « ${fileName} » (${plural(contacts.length, "contact")}) vient d'être téléchargée : vérifiez qu'elle est bien là. « Importer un fichier .vcf » la remettra en place si besoin.`,
+      confirmLabel: `Supprimer (${targets.length})`,
+      destructive: true,
+    });
+    if (confirmed && (await erase(targets))) setCleaning(false);
   };
 
   const categorize = async (targets: Contact[], categorie: ContactCategory) => {
@@ -232,6 +253,10 @@ export default function ContactsPage() {
           view={searching ? null : view}
           onView={(next) => show({ view: next })}
           onCreate={create}
+          onCleanup={() => {
+            setDrawerOpen(false);
+            setCleaning(true);
+          }}
           onImport={importFile}
           onExport={() => exportList(contacts)}
         />
@@ -339,6 +364,14 @@ export default function ContactsPage() {
           contact={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
           onSave={save}
+        />
+      )}
+
+      {cleaning && (
+        <ContactCleanup
+          contacts={contacts}
+          onClose={() => setCleaning(false)}
+          onDelete={cleanUp}
         />
       )}
 
