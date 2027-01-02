@@ -575,26 +575,29 @@ export default function MailComposeModal() {
   ] as const;
 
   return (
-    <Dialog open onClose={handleClose} className="relative z-[100]">
+    <Dialog
+      open
+      onClose={handleClose}
+      // Sur la fenêtre entière : à l'ouverture, c'est elle qui a le clavier.
+      onKeyDown={(e) => {
+        const token = pressToken(e.nativeEvent);
+        if (token === "ctrl+enter" && general.shortcuts !== "none") {
+          e.preventDefault();
+          if (!sending && !e.repeat) handleSend();
+        } else if (
+          token === "ctrl+k" &&
+          mail.format !== "text" &&
+          editorRef.current?.contains(e.target as Node)
+        ) {
+          e.preventDefault();
+          rich.insertLink();
+        }
+      }}
+      className="relative z-[100]"
+    >
       {/* Pleine page : sur ordinateur, la barre des applications reste visible. */}
       <div className="fixed inset-0 flex md:left-[76px]">
-        <Dialog.Panel
-          onKeyDown={(e) => {
-            const token = pressToken(e.nativeEvent);
-            if (token === "ctrl+enter" && general.shortcuts !== "none") {
-              e.preventDefault();
-              if (!sending && !e.repeat) handleSend();
-            } else if (
-              token === "ctrl+k" &&
-              mail.format !== "text" &&
-              editorRef.current?.contains(e.target as Node)
-            ) {
-              e.preventDefault();
-              rich.insertLink();
-            }
-          }}
-          className="flex h-[100dvh] w-full flex-col bg-surface pt-safe text-ink"
-        >
+        <Dialog.Panel className="flex h-[100dvh] w-full flex-col bg-surface pt-safe text-ink">
           <header className="flex min-h-[60px] flex-none items-center gap-2 border-b px-2 sm:px-4">
             <button
               type="button"

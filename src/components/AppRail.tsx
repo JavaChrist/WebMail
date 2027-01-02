@@ -77,24 +77,24 @@ export default function AppRail() {
           >
             <Image src="/icone/logo96.png" alt="" width={32} height={32} priority />
           </Popover.Button>
-          <Popover.Panel className="fixed left-[84px] top-3 z-50 flex w-[430px] overflow-hidden rounded-2xl border bg-surface text-ink shadow-2xl">
+          <Popover.Panel className="fixed left-[84px] top-3 z-50 flex w-[400px] overflow-hidden rounded-2xl border bg-surface text-ink shadow-2xl">
             {({ close }) => (
               <>
-                <div className="grid flex-1 grid-cols-2 gap-1 p-4">
+                <div className="flex flex-1 flex-col gap-1 p-3">
                   {APPS.map(({ href, icon, label, color }) => (
                     <Link
                       key={href}
                       href={href}
                       onClick={() => close()}
                       aria-current={pathname === href ? "page" : undefined}
-                      className="flex flex-col items-center gap-2 rounded-xl py-4 text-sm font-medium hover:bg-subtle"
+                      className="flex items-center gap-3.5 rounded-xl p-2 text-sm font-medium hover:bg-subtle"
                     >
                       <IconTile icon={icon} color={color} large />
                       {label}
                     </Link>
                   ))}
                 </div>
-                <div className="flex w-[170px] flex-none flex-col gap-1 bg-subtle p-3 pt-5">
+                <div className="flex w-[170px] flex-none flex-col justify-end gap-1 bg-subtle p-3">
                   {[
                     { icon: Settings, label: "Réglages", run: () => openSettings() },
                     { icon: LogOut, label: "Se déconnecter", run: signOut },
