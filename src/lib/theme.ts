@@ -81,7 +81,8 @@ export function buildTheme(
           ? "0 1px 3px rgb(0 0 0 / 0.75)"
           : "0 0 6px rgb(255 255 255 / 0.9)"
         : "none",
-      "--bg-image": custom ? `url("${custom.url}")` : GRADIENTS[background] ?? "none",
+      // L'image importée a son propre calque (ImageBackdrop).
+      "--bg-image": GRADIENTS[background] ?? "none",
       "--row-y": density === "compact" ? "0.4rem" : "0.8rem",
       "font-size": TEXT_SIZES[textSize],
       "color-scheme": dark ? "dark" : "light",
@@ -99,11 +100,7 @@ export function applyTheme(theme: Theme) {
     root.style.setProperty(name, value);
   }
   try {
-    // L'image de fond n'est pas recopiée : elle pèse trop pour être stockée deux fois.
-    const vars = theme.vars["--bg-image"].includes("url(")
-      ? { ...theme.vars, "--bg-image": "none" }
-      : theme.vars;
-    localStorage.setItem(THEME_KEY, JSON.stringify({ dark: theme.dark, vars }));
+    localStorage.setItem(THEME_KEY, JSON.stringify(theme));
   } catch {
     /* stockage indisponible : le thème reste appliqué pour cette visite */
   }

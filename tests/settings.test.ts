@@ -53,12 +53,11 @@ describe("buildTheme", () => {
     expect(theme.vars["--bg-image"]).toBe("none");
     expect(theme.vars["--bg"]).toBe("#E9EBEE");
   });
-  it("garde l'application claire sur une image sombre, sans voile", () => {
+  it("garde l'application claire sur une image sombre", () => {
     const image = { url: "blob:photo", dark: true };
     const theme = buildTheme({ ...general, background: "image" }, image);
     expect(theme.dark).toBe(false);
     expect(theme.vars["--s"]).toBe("#FFFFFF");
-    expect(theme.vars["--bg-image"]).toBe('url("blob:photo")');
     expect(theme.vars["--on-bg"]).toBe("#FFFFFF");
   });
 });

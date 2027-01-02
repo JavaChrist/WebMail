@@ -8,6 +8,7 @@ import PushListener from "./PushListener";
 import AppRail from "@/components/AppRail";
 import SettingsDialog from "@/components/settings/SettingsDialog";
 import UpdateModal from "@/components/system/UpdateModal";
+import ImageBackdrop from "@/components/ImageBackdrop";
 import DialogHost from "@/components/DialogHost";
 
 /** Pages rendues seules : redirection de départ et authentification. */
@@ -29,9 +30,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex h-[100dvh] flex-col overflow-hidden md:flex-row">
           <AppRail />
           {/* Chaque page défile ici : la navigation reste toujours visible. */}
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto pt-safe">
-            {children}
-          </main>
+          <div className="relative min-h-0 min-w-0 flex-1">
+            <ImageBackdrop />
+            <main className="relative h-full overflow-y-auto pt-safe">{children}</main>
+          </div>
           <Suspense>
             <SettingsDialog />
           </Suspense>

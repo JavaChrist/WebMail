@@ -10,7 +10,7 @@ import { Card, Group, SECONDARY_BUTTON, Select } from "./ui";
 
 export default function GeneralSection({ showToast }: SectionProps) {
   const { settings, update, image, setImage } = useSettings();
-  const { accent, background, density, textSize, startPage } = settings.general;
+  const { accent, background, imageFit, density, textSize, startPage } = settings.general;
 
   const backgrounds = image
     ? [
@@ -74,6 +74,19 @@ export default function GeneralSection({ showToast }: SectionProps) {
               </button>
             ))}
           </div>
+          {image && background === "image" && (
+            <div className="flex">
+              <Select
+                label="Affichage de l'image"
+                value={imageFit}
+                choices={[
+                  { value: "contain", label: "Image entière" },
+                  { value: "cover", label: "Remplir l'écran" },
+                ]}
+                onChange={(value) => update("general", { imageFit: value })}
+              />
+            </div>
+          )}
           <label className={SECONDARY_BUTTON}>
             <ImagePlus size={17} />
             {image ? "Changer l'image" : "Importer une image"}
