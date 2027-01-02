@@ -23,14 +23,14 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/icone/logo16.png", sizes: "16x16", type: "image/png" },
-      { url: "/icone/logo32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icone/logo48.png", sizes: "48x48", type: "image/png" },
-      { url: "/icone/logo96.png", sizes: "96x96", type: "image/png" },
-      { url: "/icone/logo192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icone/mail/icon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icone/mail/icon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icone/mail/icon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icone/mail/icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icone/mail/icon-192.png", sizes: "192x192", type: "image/png" },
     ],
-    shortcut: "/icone/logo32.png",
-    apple: "/icone/app-icon-192.png",
+    shortcut: "/icone/mail/icon-32.png",
+    apple: "/icone/mail/apple-180.png",
   },
   formatDetection: { telephone: false },
 };

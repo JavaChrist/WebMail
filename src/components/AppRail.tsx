@@ -63,9 +63,9 @@ export default function AppRail() {
           <Popover.Button
             title="Applications"
             aria-label="Applications"
-            className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-white hover:ring-2 hover:ring-rail-text"
+            className="flex h-10 w-10 items-center justify-center rounded-[10px] hover:ring-2 hover:ring-rail-text"
           >
-            <Image src="/icone/logo96.png" alt="" width={32} height={32} priority />
+            <Image src="/icone/mail/icon-96.png" alt="" width={40} height={40} priority />
           </Popover.Button>
           <Popover.Panel className="fixed left-[84px] top-3 z-50 flex w-[400px] overflow-hidden rounded-2xl border bg-surface text-ink shadow-2xl">
             {({ close }) => (

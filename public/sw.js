@@ -1,7 +1,7 @@
 /* Service worker minimal (PWA) — cache du shell + offline basique.
    N'intercepte JAMAIS /api/* ni les origines externes (Firebase, OpenAI/Anthropic…). */
-const CACHE = "webmail-shell-v10";
-const SHELL = ["/", "/icone/app-icon-192.png", "/manifest.webmanifest"];
+const CACHE = "webmail-shell-v11";
+const SHELL = ["/", "/icone/mail/icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -89,7 +89,7 @@ self.addEventListener("push", (event) => {
       self.registration.showNotification(notice.title || "Nouvel email", {
         body: notice.body || "",
         tag: notice.tag || "webmail",
-        icon: "/icone/app-icon-192.png",
+        icon: "/icone/mail/icon-192.png",
         data: { url: notice.url || "/email", messageId: notice.messageId },
       }),
       showUnread(notice.unread),
