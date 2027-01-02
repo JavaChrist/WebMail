@@ -42,6 +42,8 @@ export default function AppPage() {
     [router]
   );
 
+  const firstName = settings.profile.firstName.trim();
+  const today = format(new Date(), "EEEE d MMMM", { locale: fr });
   const blocks = settings.general.homeBlocks;
   const visible = blocks.filter((b) => !b.hidden);
   const hidden = blocks.filter((b) => b.hidden);
@@ -78,9 +80,12 @@ export default function AppPage() {
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-5 p-4 sm:p-8">
       <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-3">
-        <h1 className="on-bg font-title text-[1.75rem] font-semibold first-letter:uppercase">
-          {format(new Date(), "EEEE d MMMM", { locale: fr })}
-        </h1>
+        <div className="on-bg min-w-0">
+          <h1 className="break-words font-title text-[1.75rem] font-semibold first-letter:uppercase">
+            {firstName ? `Bonjour, ${firstName}` : today}
+          </h1>
+          {firstName && <p className="text-sm first-letter:uppercase">{today}</p>}
+        </div>
         {ready && (
           <button
             ref={addRef}

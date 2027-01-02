@@ -1,5 +1,6 @@
 /** Réglages de l'application : valeurs permises, valeurs par défaut, contrôle. */
 import { APP_PATHS, readAppOrder, readHiddenApps } from "./apps";
+import { boundedText, PROFILE_LIMITS, readPhoto } from "./profile";
 import { homeBlock, readHomeBlocks } from "./homeBlocks";
 import { SHORTCUT_PROFILES, type ShortcutProfile } from "./shortcuts";
 import { readAways } from "./mail/away";
@@ -72,6 +73,18 @@ export const FONT_SIZES = [0, 12, 13, 14, 15, 16, 18, 20, 24, 32] as const;
 const hours = Array.from({ length: 25 }, (_, i) => i);
 
 const RULES = {
+  profile: {
+    firstName: boundedText(PROFILE_LIMITS.firstName),
+    lastName: boundedText(PROFILE_LIMITS.lastName),
+    company: boundedText(PROFILE_LIMITS.company),
+    role: boundedText(PROFILE_LIMITS.role),
+    phone: boundedText(PROFILE_LIMITS.phone),
+    address: boundedText(PROFILE_LIMITS.address),
+    zip: boundedText(PROFILE_LIMITS.zip),
+    city: boundedText(PROFILE_LIMITS.city),
+    note: boundedText(PROFILE_LIMITS.note),
+    photo: readPhoto,
+  },
   general: {
     accent: oneOf(Object.keys(ACCENTS) as Accent[]),
     background: oneOf(BACKGROUNDS),
@@ -147,6 +160,18 @@ export type Settings = {
 export type SettingsPatch = { [S in SettingsSection]?: Partial<Settings[S]> };
 
 export const DEFAULT_SETTINGS: Settings = {
+  profile: {
+    firstName: "",
+    lastName: "",
+    company: "",
+    role: "",
+    phone: "",
+    address: "",
+    zip: "",
+    city: "",
+    note: "",
+    photo: "",
+  },
   general: {
     accent: "orange",
     background: "gris",

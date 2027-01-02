@@ -45,3 +45,33 @@ export function toObjectUrl(dataUrl: string): string {
   const data = Uint8Array.from(bytes, (char) => char.charCodeAt(0));
   return URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
 }
+
+const PHOTO_SIZE = 192;
+
+/** Photo de profil : le centre de l'image, en petit carré. */
+export async function preparePhoto(file: File): Promise<string> {
+  const unreadable = new Error("Cette image n'est pas lisible");
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw unreadable;
+  });
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = PHOTO_SIZE;
+  const context = canvas.getContext("2d");
+  if (!context) throw unreadable;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, PHOTO_SIZE, PHOTO_SIZE);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(
+    bitmap,
+    (bitmap.width - side) / 2,
+    (bitmap.height - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    PHOTO_SIZE,
+    PHOTO_SIZE
+  );
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
