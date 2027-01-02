@@ -72,7 +72,7 @@ export default function AuthorizeScreen() {
 
   return (
     <Panel>
-      <Image src="/icone/logo192.png" alt="" width={64} height={64} priority />
+      <Image src="/icone/mail/icon-192.png" alt="" width={64} height={64} priority />
       <div>
         <h1 className="font-title text-xl font-semibold">
           Connecter {request.clientName} à WebMail ?

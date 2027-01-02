@@ -152,7 +152,7 @@ export default function Login({ onDone }: { onDone?: () => void }) {
     <div className="w-full max-w-md bg-surface text-ink p-8 rounded-lg shadow-lg">
       <div className="flex justify-center mb-4">
         <Image
-          src="/icone/logo192.png"
+          src="/icone/mail/icon-192.png"
           alt="WebMail"
           width={96}
           height={96}
