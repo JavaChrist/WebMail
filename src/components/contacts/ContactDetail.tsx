@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Building2,
   Copy,
+  Gift,
   Mail,
   MapPin,
   Pencil,
@@ -16,6 +17,7 @@ import {
 import SelectMenu from "@/components/SelectMenu";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/settings/ui";
 import { useSettings } from "@/context/SettingsContext";
+import { birthdayLabel } from "@/lib/birthdays";
 import { initials, nameColor, type ContactEntry } from "@/lib/contactBook";
 import { mapUrl } from "@/lib/contacts";
 import { contactCategories, type Contact, type ContactCategory } from "@/types/contact";
@@ -103,6 +105,7 @@ export default function ContactDetail({
         copy: true,
       })}
       {line(Building2, "Entreprise", contact.entreprise)}
+      {line(Gift, "Anniversaire", birthdayLabel(contact.anniversaire))}
       {line(
         MapPin,
         "Adresse",

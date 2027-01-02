@@ -16,6 +16,7 @@ import {
 import { db } from "@/config/firebase";
 import type { ComposeDraft, MailAddress, MailMessage } from "@/types/mail";
 import { getAccountsByUser } from "./accountService";
+import { getFoldersByAccount } from "./folderService";
 import { apiJson, currentUid } from "./apiClient";
 import { toDate } from "./firestoreMap";
 import type { MessageAction } from "./messageActions";
@@ -146,6 +147,23 @@ export function listRecentMessages(max: number): Promise<MailMessage[]> {
 
 export function listUnreadMessages(max: number): Promise<MailMessage[]> {
   return queryAllAccounts([where("read", "==", false)], max);
+}
+
+/** Derniers messages reçus dans une boîte, ou dans toutes si `accountId` est vide. */
+export async function listInboxMessages(max: number, accountId = ""): Promise<MailMessage[]> {
+  const accounts = (await getAccountsByUser(currentUid())).filter(
+    ({ id }) => !accountId || id === accountId
+  );
+  const lists = await Promise.all(
+    accounts.map(async ({ id }) => {
+      const inbox = (await getFoldersByAccount(id)).find((f) => f.folderType === "inbox");
+      return inbox ? listMessagesByFolder(id, inbox.id, max) : [];
+    })
+  );
+  return lists
+    .flat()
+    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+    .slice(0, max);
 }
 
 export async function getMessage(id: string): Promise<MailMessage | null> {

@@ -39,6 +39,7 @@ export async function listContacts(): Promise<Contact[]> {
       codePostal: data.codePostal || "",
       ville: data.ville || "",
       notes: data.notes || "",
+      anniversaire: data.anniversaire || "",
       categorie: data.categorie || "other",
     };
   });
@@ -99,15 +100,23 @@ export function exportContacts(contacts: Contact[], fileName = "contacts.vcf"): 
   saveBlob(new Blob([contactsToVcf(contacts)], { type: "text/vcard" }), fileName);
 }
 
-/** Importe un fichier vCard ; réimporter le même fichier n'ajoute rien. */
+/**
+ * Importe un fichier vCard ; réimporter le même fichier n'ajoute rien. Une fiche
+ * déjà connue sans anniversaire reçoit celui du fichier, rien d'autre n'y change.
+ */
 export async function importContacts(
   file: File
-): Promise<{ added: number; skipped: number }> {
+): Promise<{ added: number; skipped: number; birthdays: number }> {
   const parsed = parseVcf(await file.text());
   if (!parsed.length) throw new Error("Aucun contact lisible dans ce fichier");
   const keyOf = (c: Contact) =>
     [c.nom, c.prenom, c.email].join("|").trim().toLowerCase();
-  const known = new Set((await listContacts()).map(keyOf));
+  const existing = await listContacts();
+  const known = new Set(existing.map(keyOf));
+  const dates = new Map(
+    parsed.flatMap((c) => (c.anniversaire ? [[keyOf(c), c.anniversaire] as const] : []))
+  );
+  const dated = existing.filter((c) => !c.anniversaire && dates.has(keyOf(c)));
   const added = parsed.filter((c) => {
     const key = keyOf(c);
     if (known.has(key)) return false;
@@ -115,7 +124,18 @@ export async function importContacts(
     return true;
   });
   await addContacts(added);
-  return { added: added.length, skipped: parsed.length - added.length };
+  const updatedAt = new Date();
+  await inBatches(dated, (batch, contact) =>
+    batch.update(doc(db, COLLECTION, contact.id!), {
+      anniversaire: dates.get(keyOf(contact)),
+      updatedAt,
+    })
+  );
+  return {
+    added: added.length,
+    skipped: parsed.length - added.length,
+    birthdays: dated.length,
+  };
 }
 
 /** « Camille Roussel » → prénom et nom ; sans nom, l'adresse sert de nom. */

@@ -1,3 +1,4 @@
+import { readBirthday, writeBirthday } from "./birthdays";
 import { contactCategories, type Contact, type ContactCategory } from "@/types/contact";
 
 /** Import et export vCard 3.0 (lecture tolérante des versions 2.1 et 4.0). */
@@ -58,6 +59,7 @@ export function contactsToVcf(contacts: Contact[]): string {
         hasAddress
           ? `ADR:;;${escapeValue(c.adresse)};${escapeValue(c.ville)};;${escapeValue(c.codePostal)};`
           : null,
+        line("BDAY", c.anniversaire),
         line("NOTE", c.notes),
         line(
           "CATEGORIES",
@@ -144,6 +146,11 @@ function parseCard(card: string): Contact | null {
           labels.includes(contactCategories[key].label.toLowerCase())
         );
         if (known) contact.categorie = known;
+        break;
+      }
+      case "BDAY": {
+        const birthday = readBirthday(unescapeValue(value));
+        if (birthday) contact.anniversaire = writeBirthday(birthday);
         break;
       }
       case "NOTE":
