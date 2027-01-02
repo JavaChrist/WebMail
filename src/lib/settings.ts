@@ -74,7 +74,7 @@ const RULES = {
     background: oneOf(BACKGROUNDS),
     density: oneOf(["comfortable", "compact"] as const),
     textSize: oneOf(["normal", "large", "xlarge"] as const),
-    startPage: oneOf(["/email", "/app", "/calendar", "/contacts"] as const),
+    startPage: oneOf(["/email", "/app", "/calendar", "/tasks", "/contacts"] as const),
   },
   mail: {
     layout: oneOf(["right", "bottom", "list"] as const),
