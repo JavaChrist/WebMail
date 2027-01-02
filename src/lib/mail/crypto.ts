@@ -60,6 +60,19 @@ export function encryptPassword(password: string): string {
   );
 }
 
+/**
+ * Texte suivi de son remplissage PKCS#7, contrôlé en entier. CryptoJS n'en lit
+ * que le dernier octet : environ une fois sur 200, il prend le résultat d'une
+ * mauvaise clé pour un mot de passe de quelques caractères.
+ */
+function readPadded(data: Buffer): string | null {
+  const length = data[data.length - 1];
+  if (!length || length > 16 || length > data.length) return null;
+  const end = data.length - length;
+  if (!data.subarray(end).every((byte) => byte === length)) return null;
+  return new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, end));
+}
+
 function decryptLegacy(encrypted: string): string | null {
   const keys = [
     process.env.ENCRYPTION_KEY,
@@ -69,9 +82,10 @@ function decryptLegacy(encrypted: string): string | null {
   for (const key of keys) {
     if (!key) continue;
     try {
-      const value = CryptoJS.AES.decrypt(encrypted, key).toString(
-        CryptoJS.enc.Utf8
-      );
+      const plain = CryptoJS.AES.decrypt(encrypted, key, {
+        padding: CryptoJS.pad.NoPadding,
+      });
+      const value = readPadded(Buffer.from(plain.toString(CryptoJS.enc.Hex), "hex"));
       if (value) return value;
     } catch {
       /* mauvaise clé : on essaie la suivante */

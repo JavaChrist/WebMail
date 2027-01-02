@@ -57,4 +57,13 @@ describe("mots de passe des comptes mail", () => {
     expect(isLegacyCiphertext(old)).toBe(true);
     expect(decryptPassword(old)).toBe("secret");
   });
+
+  it("ne prend pas le résultat d'une mauvaise clé pour un mot de passe", () => {
+    vi.stubEnv("ENCRYPTION_KEY", "cle-serveur-de-test-assez-longue");
+    vi.stubEnv("NEXT_PUBLIC_ENCRYPTION_KEY", LEGACY);
+    for (let i = 0; i < 2000; i++) {
+      const old = CryptoJS.AES.encrypt("secret é", LEGACY).toString();
+      expect(decryptPassword(old)).toBe("secret é");
+    }
+  });
 });
