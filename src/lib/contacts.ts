@@ -1,15 +1,15 @@
 import {
   addDoc,
   collection,
-  deleteDoc,
   doc,
   getDocs,
   query,
   updateDoc,
   where,
   writeBatch,
+  type WriteBatch,
 } from "firebase/firestore";
-import type { Contact } from "@/components/contacts/ContactModal";
+import type { Contact } from "@/types/contact";
 import { db } from "@/config/firebase";
 import type { Settings } from "@/lib/settings";
 import type { MailAddress } from "@/types/mail";
@@ -57,25 +57,42 @@ export async function saveContact(contact: Contact): Promise<Contact> {
   return { ...contact, id: ref.id };
 }
 
-export async function deleteContact(id: string): Promise<void> {
-  await deleteDoc(doc(db, COLLECTION, id));
+/** Écrit par lots successifs : au-delà de 400 fiches, l'ensemble n'est pas atomique. */
+async function inBatches<T>(
+  items: T[],
+  write: (batch: WriteBatch, item: T) => void
+): Promise<void> {
+  for (let i = 0; i < items.length; i += BATCH_SIZE) {
+    const batch = writeBatch(db);
+    items.slice(i, i + BATCH_SIZE).forEach((item) => write(batch, item));
+    await batch.commit();
+  }
+}
+
+export const deleteContacts = (ids: string[]): Promise<void> =>
+  inBatches(ids, (batch, id) => batch.delete(doc(db, COLLECTION, id)));
+
+export function categorizeContacts(
+  ids: string[],
+  categorie: Contact["categorie"]
+): Promise<void> {
+  const updatedAt = new Date();
+  return inBatches(ids, (batch, id) =>
+    batch.update(doc(db, COLLECTION, id), { categorie, updatedAt })
+  );
 }
 
 async function addContacts(contacts: Contact[]): Promise<void> {
   const userId = currentUid();
   const now = new Date();
-  for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
-    const batch = writeBatch(db);
-    for (const contact of contacts.slice(i, i + BATCH_SIZE)) {
-      batch.set(doc(collection(db, COLLECTION)), {
-        ...contact,
-        userId,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-    await batch.commit();
-  }
+  await inBatches(contacts, (batch, contact) =>
+    batch.set(doc(collection(db, COLLECTION)), {
+      ...contact,
+      userId,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 }
 
 export function exportContacts(contacts: Contact[]): void {

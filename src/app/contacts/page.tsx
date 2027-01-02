@@ -1,292 +1,354 @@
 "use client";
-import { useState, useEffect } from "react";
-import { auth } from "@/config/firebase";
-import { ArrowDown, ArrowUp, Search, Download, LayoutGrid, List, Upload } from "lucide-react";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ContactRound, PanelLeft, Search, UserPlus, X } from "lucide-react";
+import { auth } from "@/config/firebase";
+import ContactDetail from "@/components/contacts/ContactDetail";
+import ContactList from "@/components/contacts/ContactList";
+import ContactModal from "@/components/contacts/ContactModal";
+import ContactSidebar, { viewLabel } from "@/components/contacts/ContactSidebar";
+import Toast from "@/components/Toast";
+import { useSettings } from "@/context/SettingsContext";
 import {
-  deleteContact,
+  displayName,
+  inView,
+  matchesSearch,
+  toEntries,
+  type ContactSort,
+  type ContactView,
+} from "@/lib/contactBook";
+import {
+  categorizeContacts,
+  deleteContacts,
   exportContacts,
   importContacts,
   listContacts,
   saveContact,
 } from "@/lib/contacts";
+import { askConfirm } from "@/lib/dialogs";
+import { contactCategories, type Contact, type ContactCategory } from "@/types/contact";
 
-// Import des composants et types
-import ContactList from "@/components/contacts/ContactList";
-import ContactModal, { Contact } from "@/components/contacts/ContactModal";
-import Toast from "@/components/Toast";
-import SelectMenu from "@/components/SelectMenu";
-
-type SortField = "nom" | "prenom" | "email" | "entreprise" | "ville";
-type SortOrder = "asc" | "desc";
-
-interface ToastItem {
-  id: number;
-  message: string;
-  type: "success" | "error";
-}
+const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
 export default function ContactsPage() {
   const router = useRouter();
+  const { nameFormat } = useSettings().settings.contacts;
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedContact, setSelectedContact] = useState<Contact | undefined>();
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [sortField, setSortField] = useState<SortField>("nom");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<ContactView>("people");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<ContactSort>("name");
+  const [descending, setDescending] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Saisie ouverte : une fiche, ou "new". */
+  const [editing, setEditing] = useState<Contact | "new" | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (!user) {
-        router.push("/login");
-      } else {
-        loadContacts();
-      }
-    });
+  const notify = useCallback((message: string, error = false) => {
+    clearTimeout(toastTimer.current);
+    setToast({ message, error });
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-    return () => unsubscribe();
-  }, [router]);
-
-  const showToast = (
-    message: string,
-    type: "success" | "error" = "success"
-  ) => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((toast) => toast.id !== id));
-    }, 3000);
-  };
-
-  const loadContacts = async () => {
-    if (!auth.currentUser) {
-      setIsLoading(false);
-      return;
-    }
-
+  const reload = useCallback(async () => {
     try {
       setContacts(await listContacts());
     } catch (error) {
       console.error("Erreur lors du chargement des contacts:", error);
+      notify("Les contacts n'ont pas pu être chargés", true);
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
+  }, [notify]);
+
+  useEffect(
+    () =>
+      auth.onAuthStateChanged((user) => {
+        if (user) reload();
+        else router.push("/login");
+      }),
+    [router, reload]
+  );
+
+  const searching = search.trim() !== "";
+  const entries = useMemo(
+    () =>
+      toEntries(
+        contacts.filter((c) => (searching ? matchesSearch(c, search) : inView(c, view))),
+        nameFormat,
+        sort,
+        descending
+      ),
+    [contacts, searching, search, view, nameFormat, sort, descending]
+  );
+  const openEntry = entries.find((e) => e.contacts.some((c) => c.id === openId)) ?? null;
+
+  const show = (next: { view?: ContactView; search?: string }) => {
+    setView(next.view ?? view);
+    setSearch(next.search ?? "");
+    setSelected(new Set());
+    setOpenId(null);
+    setDrawerOpen(false);
   };
 
-  // Fonction de tri des contacts
-  const sortContacts = (a: Contact, b: Contact) => {
-    const aValue = a[sortField]?.toLowerCase() || "";
-    const bValue = b[sortField]?.toLowerCase() || "";
-    return sortOrder === "asc"
-      ? aValue.localeCompare(bValue)
-      : bValue.localeCompare(aValue);
-  };
-
-  // Filtrer les contacts selon le terme de recherche
-  const filteredContacts = contacts
-    .filter((contact) => {
-      const searchTermLower = searchTerm.toLowerCase();
-      return (
-        contact.nom.toLowerCase().includes(searchTermLower) ||
-        contact.prenom.toLowerCase().includes(searchTermLower) ||
-        contact.email.toLowerCase().includes(searchTermLower) ||
-        contact.entreprise?.toLowerCase().includes(searchTermLower) ||
-        contact.ville?.toLowerCase().includes(searchTermLower)
-      );
-    })
-    .sort(sortContacts);
-
-  const handleSaveContact = async (contact: Contact) => {
-    if (!contact.nom) {
-      showToast("Le nom est obligatoire", "error");
-      return;
-    }
+  const save = async (contact: Contact): Promise<boolean> => {
     try {
       const saved = await saveContact(contact);
       setContacts((prev) =>
-        contact.id
-          ? prev.map((c) => (c.id === saved.id ? saved : c))
-          : [...prev, saved]
+        contact.id ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved]
       );
-      showToast(contact.id ? "Contact mis à jour" : "Contact créé");
-      setIsModalOpen(false);
-      setSelectedContact(undefined);
+      // La fiche enregistrée reste visible, même si elle change de vue.
+      if (searching ? !matchesSearch(saved, search) : !inView(saved, view)) {
+        setSearch("");
+        setView(inView(saved, "people") ? "people" : "automatic");
+        setSelected(new Set());
+      }
+      setOpenId(saved.id!);
+      setEditing(null);
+      notify(contact.id ? "Contact mis à jour" : "Contact créé");
+      return true;
     } catch (error) {
       console.error("Erreur lors de la sauvegarde du contact:", error);
-      showToast("Erreur lors de la sauvegarde du contact", "error");
+      notify("Le contact n'a pas pu être enregistré", true);
+      return false;
     }
   };
 
-  const handleDeleteContact = async (contact: Contact) => {
-    if (!contact.id) return;
+  const remove = async (targets: Contact[]) => {
+    const count = targets.length;
+    const confirmed = await askConfirm({
+      title: count > 1 ? `Supprimer ${count} contacts ?` : "Supprimer ce contact ?",
+      message:
+        count > 1
+          ? "Ils seront effacés définitivement du carnet d'adresses. Les emails reçus ne sont pas touchés."
+          : `« ${displayName(targets[0], nameFormat)} » (${
+              targets[0].email || targets[0].telephone || "sans adresse"
+            }) sera effacé définitivement du carnet d'adresses.`,
+      confirmLabel: count > 1 ? `Supprimer les ${count}` : "Supprimer",
+      destructive: true,
+    });
+    if (!confirmed) return;
+    const ids = new Set(targets.map((c) => c.id!));
     try {
-      await deleteContact(contact.id);
-      setContacts((prev) => prev.filter((c) => c.id !== contact.id));
-      setIsModalOpen(false);
-      showToast("Contact supprimé");
+      await deleteContacts([...ids]);
+      setContacts((prev) => prev.filter((c) => !ids.has(c.id!)));
+      setSelected((prev) => new Set([...prev].filter((id) => !ids.has(id))));
+      // Les autres fiches du même nom restent ouvertes.
+      if (openId && ids.has(openId)) {
+        setOpenId(openEntry?.contacts.find((c) => !ids.has(c.id!))?.id ?? null);
+      }
+      notify(count > 1 ? `${count} contacts supprimés` : "Contact supprimé");
     } catch (error) {
-      console.error("Erreur lors de la suppression du contact:", error);
-      showToast("Erreur lors de la suppression du contact", "error");
+      console.error("Erreur lors de la suppression des contacts:", error);
+      notify("La suppression a échoué", true);
+      // Une partie des lots a pu passer.
+      await reload();
     }
   };
 
-  const handleExport = () => {
-    if (!filteredContacts.length) {
-      showToast("Aucun contact à exporter", "error");
+  const categorize = async (targets: Contact[], categorie: ContactCategory) => {
+    const ids = new Set(targets.map((c) => c.id!));
+    try {
+      await categorizeContacts([...ids], categorie);
+      setContacts((prev) => prev.map((c) => (ids.has(c.id!) ? { ...c, categorie } : c)));
+      setSelected(new Set());
+      notify(
+        `${plural(targets.length, "contact")} dans « ${contactCategories[categorie].label} »`
+      );
+    } catch (error) {
+      console.error("Erreur lors du classement des contacts:", error);
+      notify("Le classement a échoué", true);
+      await reload();
+    }
+  };
+
+  const exportList = (list: Contact[]) => {
+    if (!list.length) {
+      notify("Aucun contact à exporter", true);
       return;
     }
-    exportContacts(filteredContacts);
-    showToast(`${filteredContacts.length} contact(s) exporté(s)`);
+    exportContacts(list);
+    notify(plural(list.length, "contact") + " dans le fichier");
   };
 
-  const handleImport = async (file: File) => {
+  const importFile = async (file: File) => {
+    setDrawerOpen(false);
     try {
       const { added, skipped } = await importContacts(file);
-      await loadContacts();
-      showToast(
-        `${added} contact(s) importé(s)${skipped ? `, ${skipped} déjà présent(s)` : ""}`
+      await reload();
+      notify(
+        `${plural(added, "contact")} en plus${skipped ? `, ${skipped} déjà dans le carnet` : ""}`
       );
     } catch (error) {
-      showToast(
-        error instanceof Error ? error.message : "Erreur lors de l'import",
-        "error"
-      );
+      notify(error instanceof Error ? error.message : "L'import a échoué", true);
     }
   };
 
-  if (isLoading) {
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Copié");
+    } catch {
+      notify("La copie a échoué", true);
+    }
+  };
+
+  const create = () => {
+    setDrawerOpen(false);
+    setEditing("new");
+  };
+
+  if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-full">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-accent-text"></div>
+      <div className="flex h-full items-center justify-center">
+        <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-t-2 border-accent-text" />
       </div>
     );
   }
 
+  const selection = contacts.filter((c) => selected.has(c.id!));
+
   return (
-    <div
-      className="p-4 sm:p-8 text-ink min-h-full"
-    >
-      {/* En-tête */}
-      <div className="mb-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-          <h1 className="font-title text-[1.75rem] font-semibold">Contacts</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
-              className="flex h-11 w-11 items-center justify-center rounded-[10px] hover:bg-surface"
-              title={viewMode === "grid" ? "Vue liste" : "Vue grille"}
-            >
-              {viewMode === "grid" ? (
-                <List size={20} />
-              ) : (
-                <LayoutGrid size={20} />
-              )}
-            </button>
-            <button
-              onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
-              className="flex h-11 w-11 items-center justify-center rounded-[10px] hover:bg-surface"
-              title={sortOrder === "asc" ? "Tri décroissant" : "Tri croissant"}
-            >
-              {sortOrder === "asc" ? <ArrowUp size={18} /> : <ArrowDown size={18} />}
-            </button>
-            <SelectMenu
-              value={sortField}
-              onChange={(e) => setSortField(e.target.value as SortField)}
-              className="min-h-[44px] rounded-[10px] bg-surface px-3 text-sm text-ink"
-            >
-              <option value="nom">Nom</option>
-              <option value="prenom">Prénom</option>
-              <option value="email">Email</option>
-              <option value="entreprise">Entreprise</option>
-              <option value="ville">Ville</option>
-            </SelectMenu>
+    <div className="relative flex h-full w-full overflow-hidden text-ink">
+      {drawerOpen && (
+        <div
+          className="absolute inset-0 z-20 bg-black/40 md:hidden"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+      {/* Vues : colonne sur ordinateur, tiroir sur téléphone. */}
+      <div
+        className={`absolute inset-y-0 left-0 z-30 transition-transform md:visible md:relative md:translate-x-0 ${
+          drawerOpen ? "translate-x-0" : "invisible -translate-x-full"
+        }`}
+      >
+        <ContactSidebar
+          contacts={contacts}
+          view={searching ? null : view}
+          onView={(next) => show({ view: next })}
+          onCreate={create}
+          onImport={importFile}
+          onExport={() => exportList(contacts)}
+        />
+      </div>
 
-            <button
-              onClick={handleExport}
-              className="flex h-11 w-11 items-center justify-center rounded-[10px] hover:bg-surface"
-              title="Exporter les contacts"
-            >
-              <Download size={20} />
-            </button>
-            {/* Bouton d'import */}
-            <label
-              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[10px] hover:bg-surface"
-              title="Importer des contacts"
-            >
-              <Upload size={20} />
-              <input
-                type="file"
-                accept=".vcf"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    handleImport(file);
-                    e.target.value = ""; // Réinitialiser l'input
-                  }
-                }}
-              />
-            </label>
-            <button
-              onClick={() => {
-                setSelectedContact(undefined);
-                setIsModalOpen(true);
-              }}
-              className="min-h-[44px] rounded-[10px] bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-strong"
-            >
-              <span>Nouveau contact</span>
-            </button>
+      {/* Sur un écran étroit, la fiche ouverte prend la place de la liste. */}
+      <div
+        className={`min-w-0 flex-1 flex-col lg:w-[400px] lg:flex-none 2xl:w-[500px] lg:border-r ${
+          openEntry ? "hidden lg:flex" : "flex"
+        }`}
+      >
+        <div className="flex min-h-[60px] flex-none items-center gap-1 border-b bg-surface px-2 py-2 md:px-4">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Afficher les vues et les catégories"
+            className="flex h-11 w-11 flex-none items-center justify-center rounded-lg text-muted hover:bg-subtle md:hidden"
+          >
+            <PanelLeft size={20} />
+          </button>
+          <label className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-[10px] bg-subtle px-3.5 text-muted focus-within:ring-2 focus-within:ring-accent-text">
+            <Search size={18} className="flex-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => show({ search: e.target.value })}
+              aria-label="Rechercher dans tous les contacts"
+              placeholder="Rechercher dans tous les contacts"
+              className="min-w-0 flex-1 text-ellipsis bg-transparent text-base text-ink placeholder-muted outline-none sm:text-sm"
+            />
+            {search && (
+              <button
+                type="button"
+                aria-label="Effacer la recherche"
+                onClick={() => show({})}
+                className="flex-none hover:text-ink"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </label>
+        </div>
+        <ContactList
+          // Une autre liste repart du haut.
+          key={`${searching ? "search" : view}-${sort}-${descending}`}
+          title={searching ? "Résultats" : viewLabel(view)}
+          entries={entries}
+          emptyText={
+            searching
+              ? "Aucun contact ne correspond à cette recherche."
+              : contacts.length
+                ? "Aucun contact ici pour l'instant."
+                : "Votre carnet d'adresses est vide. Créez un contact ou importez un fichier .vcf."
+          }
+          sort={sort}
+          descending={descending}
+          onSort={(next, reversed) => {
+            setSort(next);
+            setDescending(reversed);
+          }}
+          openKey={openEntry?.key ?? null}
+          onOpen={(key) =>
+            setOpenId(entries.find((e) => e.key === key)?.contacts[0].id ?? null)
+          }
+          selected={selected}
+          onSelect={setSelected}
+          onCategorize={(category) => categorize(selection, category)}
+          onExport={() => exportList(selection)}
+          onDelete={() => remove(selection)}
+        />
+      </div>
+
+      <div className={`min-w-0 flex-1 ${openEntry ? "flex" : "hidden lg:flex"}`}>
+        {openEntry ? (
+          <ContactDetail
+            key={openEntry.key}
+            entry={openEntry}
+            onBack={() => setOpenId(null)}
+            onEdit={setEditing}
+            onDelete={remove}
+            onCategorize={categorize}
+            onCopy={copy}
+          />
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-surface p-8 text-center text-sm text-muted">
+            <ContactRound size={36} strokeWidth={1.5} />
+            Sélectionnez un contact pour voir sa fiche
           </div>
-        </div>
-
-        {/* Barre de recherche */}
-        <div className="relative">
-          <input
-            type="text"
-            placeholder="Rechercher un contact"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="min-h-[44px] w-full rounded-[10px] px-4 pl-10 text-sm bg-surface text-ink placeholder-muted focus:outline-none focus:ring-2 focus:ring-accent-text"
-          />
-          <Search
-            size={20}
-            className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted"
-          />
-        </div>
+        )}
       </div>
 
-      {/* Liste des contacts */}
-      <ContactList
-        contacts={filteredContacts}
-        onContactSelect={(contact) => {
-          setSelectedContact(contact);
-          setIsModalOpen(true);
-        }}
-        viewMode={viewMode}
-      />
+      {!openEntry && selected.size === 0 && (
+        <button
+          type="button"
+          onClick={create}
+          aria-label="Nouveau contact"
+          className="absolute bottom-4 right-10 z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-white shadow-lg hover:bg-accent-strong md:hidden"
+        >
+          <UserPlus size={22} />
+        </button>
+      )}
 
-      {/* Modal de contact */}
-      <ContactModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSave={handleSaveContact}
-        onDelete={handleDeleteContact}
-        selectedContact={selectedContact}
-      />
+      {editing && (
+        <ContactModal
+          contact={editing === "new" ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSave={save}
+        />
+      )}
 
-      {/* Toasts */}
-      <div className="fixed bottom-20 right-4 z-50 space-y-2 md:bottom-4">
-        {toasts.map((toast) => (
-          <Toast
-            key={toast.id}
-            message={toast.message}
-            error={toast.type === "error"}
-          />
-        ))}
-      </div>
+      {toast && (
+        <Toast
+          message={toast.message}
+          error={toast.error}
+          className="fixed bottom-[calc(150px+env(safe-area-inset-bottom))] right-4 z-[130] md:bottom-4"
+        />
+      )}
     </div>
   );
 }

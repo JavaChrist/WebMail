@@ -1,4 +1,4 @@
-import type { Contact } from "@/components/contacts/ContactModal";
+import type { Contact } from "@/types/contact";
 
 /** Import et export vCard 3.0 (lecture tolérante des versions 2.1 et 4.0). */
 
