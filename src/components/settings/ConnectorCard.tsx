@@ -40,7 +40,6 @@ export default function ConnectorCard({
     >
       <Group
         title="Adresse du connecteur"
-        hint="À donner à l'assistant ; il vous ramène ici pour demander votre accord"
       >
         <CopyField value={address} label="Adresse" showToast={showToast} />
         <ul className="flex flex-col gap-1 text-[13px] text-muted">
@@ -78,8 +77,7 @@ export default function ConnectorCard({
         )}
       </Group>
       <p className="text-[13px] text-muted">
-        Ces assistants préparent des brouillons, que vous relisez et envoyez vous-même. Ce
-        qu&apos;ils lisent pour vous répondre est transmis à leur éditeur.
+        Ce qu&apos;ils lisent est transmis à leur éditeur.
       </p>
     </Card>
   );

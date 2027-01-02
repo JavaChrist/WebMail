@@ -331,8 +331,6 @@ export default function MailComposeModal() {
       files.length > 0 &&
       !(await askConfirm({
         title: "Enregistrer sans les fichiers joints ?",
-        message:
-          "Les brouillons ne conservent pas les fichiers joints : il faudra les ajouter de nouveau.",
         confirmLabel: "Enregistrer",
       }))
     ) {
@@ -358,7 +356,6 @@ export default function MailComposeModal() {
       isDirty() &&
       !(await askConfirm({
         title: "Abandonner ce message ?",
-        message: "Le texte et les fichiers joints ne seront pas enregistrés.",
         confirmLabel: "Abandonner",
         destructive: true,
       }))
@@ -407,7 +404,6 @@ export default function MailComposeModal() {
       mentionsAttachment(htmlToPlainText(composeDraft.body)) &&
       !(await askConfirm({
         title: "Envoyer sans pièce jointe ?",
-        message: "Le message parle d'une pièce jointe, mais aucun fichier n'est joint.",
         confirmLabel: "Envoyer quand même",
       }))
     ) {
@@ -417,9 +413,7 @@ export default function MailComposeModal() {
       mail.format !== "text" &&
       privateImages(editorRef.current?.innerHTML ?? "").length &&
       !(await askConfirm({
-        title: "Envoyer avec une image invisible ?",
-        message:
-          "Une image du message, souvent dans la signature, ne s'affichera pas chez vos destinataires.",
+        title: "Une image ne s'affichera pas chez vos destinataires",
         confirmLabel: "Envoyer quand même",
       }))
     ) {

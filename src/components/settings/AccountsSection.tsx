@@ -120,7 +120,7 @@ export default function AccountsSection({
     <>
       <Card
         title="Vos comptes"
-        description="Adresses et serveurs. Tous sont relevés en même temps."
+        description="Adresses et serveurs"
         open
       >
         <button type="button" onClick={() => openModal(null)} className={PRIMARY_BUTTON}>
@@ -147,7 +147,7 @@ export default function AccountsSection({
             ))}
           </Rows>
         ) : (
-          <p className="text-sm text-muted">Aucun compte. Ajoutez-en un pour commencer.</p>
+          <p className="text-sm text-muted">Aucun compte.</p>
         )}
       </Card>
 
@@ -162,21 +162,12 @@ export default function AccountsSection({
 
       <MailConfirmModal
         isOpen={!!deleteTarget}
-        title="Supprimer le compte"
+        title="Supprimer ce compte et ses messages de WebMail ?"
         destructive
-        confirmLabel="Supprimer définitivement"
+        confirmLabel="Supprimer"
         loading={deleting}
         requireText={deleteTarget?.email}
-        requireTextLabel={
-          deleteTarget
-            ? `Pour confirmer, retapez l'adresse : ${deleteTarget.email}`
-            : undefined
-        }
-        message={
-          deleteTarget
-            ? `Supprimer le compte ${deleteTarget.email} ? Cette action supprimera définitivement le compte ET tous ses dossiers et messages dans WebMail (votre boîte chez l'hébergeur n'est pas touchée). Action irréversible.`
-            : ""
-        }
+        requireTextLabel={`Retapez ${deleteTarget?.email ?? ""} pour confirmer`}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}
       />

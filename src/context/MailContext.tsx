@@ -529,7 +529,6 @@ export function MailProvider({
       const label = list.length > 1 ? `ces ${list.length} messages` : "ce message";
       const sure = await askConfirm({
         title: `Supprimer définitivement ${label} ?`,
-        message: "Cette suppression ne peut pas être annulée.",
         confirmLabel: "Supprimer",
         destructive: true,
       });

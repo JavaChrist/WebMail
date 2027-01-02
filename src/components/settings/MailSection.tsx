@@ -100,9 +100,6 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
             </button>
           ))}
         </div>
-        <p className="text-[13px] text-muted">
-          Sur téléphone, le message ouvert prend toujours tout l&apos;écran.
-        </p>
       </Card>
 
       <Card title="Lecture" description="Présentation des messages">
@@ -151,7 +148,6 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
         {mail.format !== "text" && (
           <Group
             title="Style de texte par défaut"
-            hint="« Automatique » laisse la messagerie du destinataire choisir."
           >
             <div className="flex flex-wrap gap-4">
               <Select
@@ -202,7 +198,6 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
         )}
         <Radios
           title="Annuler l'envoi"
-          hint="Pendant ce délai, un bouton « Annuler » rouvre le message."
           value={String(mail.sendDelay) as "0" | "5" | "10"}
           choices={[
             { value: "0", label: "Sans délai" },
@@ -251,9 +246,6 @@ export default function MailSection({ accounts, showToast }: SectionProps) {
             </div>
           </Group>
         ))}
-        <p className="text-[13px] text-muted">
-          Un dossier masqué continue de recevoir ses messages.
-        </p>
       </Card>
 
       <AdvancedCard showToast={showToast} />

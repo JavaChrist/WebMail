@@ -215,10 +215,6 @@ export default function MailAccountModal({
             </div>
           </div>
 
-          <p className="text-xs opacity-70">
-            Le chiffrement est réglé par le port : SSL direct pour 465 et 993, STARTTLS
-            pour 587 et 143.
-          </p>
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -282,10 +278,6 @@ export default function MailAccountModal({
               ))}
             </div>
           </div>
-
-          <p className="text-xs text-muted">
-            Les signatures se règlent dans Courrier, rubrique Signatures.
-          </p>
 
           {account && onUnblock && (account.blockedSenders ?? []).length > 0 && (
             <div>

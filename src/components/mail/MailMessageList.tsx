@@ -464,16 +464,9 @@ export default function MailMessageList() {
 
       <MailConfirmModal
         isOpen={!!blockTarget}
-        title="Bloquer l'expéditeur"
+        title={`Bloquer ${blockTarget?.from.email || "cet expéditeur"} ?`}
         destructive
         confirmLabel="Bloquer et signaler"
-        message={
-          blockTarget
-            ? `Bloquer « ${
-                blockTarget.from.email || "cet expéditeur"
-              } » ? Ce message sera déplacé dans le Spam et l'adresse sera ajoutée à votre liste d'expéditeurs bloqués.`
-            : ""
-        }
         onCancel={() => setBlockTarget(null)}
         onConfirm={async () => {
           const m = blockTarget;

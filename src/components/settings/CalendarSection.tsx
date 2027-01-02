@@ -62,7 +62,7 @@ export default function CalendarSection() {
           />
         </div>
         <p className="text-[13px] text-muted">
-          Sur téléphone, l&apos;agenda s&apos;ouvre toujours en liste.
+          Sur téléphone : toujours en liste.
         </p>
       </Card>
 
@@ -90,10 +90,7 @@ export default function CalendarSection() {
             onChange={(dayEnd) => set({ dayEnd })}
           />
         </div>
-        <Group
-          title="Jours travaillés"
-          hint="Le reste de la semaine est grisé, mais on peut toujours y placer un rendez-vous."
-        >
+        <Group title="Jours travaillés">
           <div className="flex flex-wrap gap-x-6">
             {DAYS.map(({ day, label }) => (
               <Toggle

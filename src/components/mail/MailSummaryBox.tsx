@@ -3,6 +3,7 @@
 import { Loader2, Sparkles } from "lucide-react";
 import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
+import { MESSAGE_BUTTON } from "./ReadAloudButton";
 import { isUpToDate } from "@/lib/mail/summary";
 import type { MailMessage } from "@/types/mail";
 
@@ -31,7 +32,7 @@ export default function MailSummaryBox({ message }: { message: MailMessage }) {
   if (!summary) {
     return ask(
       "Résumer",
-      "flex min-h-[38px] items-center gap-2 self-start rounded-[10px] border px-3.5 text-[13px] font-medium hover:bg-subtle"
+      MESSAGE_BUTTON
     );
   }
   return (

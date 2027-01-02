@@ -30,7 +30,7 @@ function SafeList({ showToast }: Pick<SectionProps, "showToast">) {
         showToast={showToast}
       />
       <p className="text-[13px] text-muted">
-        Cette liste vaut pour toutes vos boîtes et l&apos;emporte sur les expéditeurs bloqués.
+        Pour toutes vos boîtes, et prioritaire sur les expéditeurs bloqués.
       </p>
     </Card>
   );
@@ -129,8 +129,7 @@ export default function SpamSection({ accounts, ...actions }: SectionProps) {
         description="Filtrage réalisé avant l'arrivée du message"
       >
         <Note>
-          Le niveau de détection se règle chez votre hébergeur. WebMail respecte son tri
-          et y ajoute votre liste.
+          Se règle chez votre hébergeur.
         </Note>
       </Card>
     </>

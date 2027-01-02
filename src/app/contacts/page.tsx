@@ -125,14 +125,11 @@ export default function ContactsPage() {
   const remove = async (targets: Contact[]) => {
     const count = targets.length;
     const confirmed = await askConfirm({
-      title: count > 1 ? `Supprimer ${count} contacts ?` : "Supprimer ce contact ?",
-      message:
+      title:
         count > 1
-          ? "Ils seront effacés définitivement du carnet d'adresses. Les emails reçus ne sont pas touchés."
-          : `« ${displayName(targets[0], nameFormat)} » (${
-              targets[0].email || targets[0].telephone || "sans adresse"
-            }) sera effacé définitivement du carnet d'adresses.`,
-      confirmLabel: count > 1 ? `Supprimer les ${count}` : "Supprimer",
+          ? `Supprimer ${count} contacts ?`
+          : `Supprimer « ${displayName(targets[0], nameFormat)} » ?`,
+      confirmLabel: "Supprimer",
       destructive: true,
     });
     if (confirmed) await erase(targets);
@@ -165,8 +162,8 @@ export default function ContactsPage() {
     exportContacts(contacts, fileName);
     const confirmed = await askConfirm({
       title: `Supprimer ${plural(targets.length, "contact")} ?`,
-      message: `La sauvegarde « ${fileName} » (${plural(contacts.length, "contact")}) vient d'être téléchargée : vérifiez qu'elle est bien là. « Importer un fichier .vcf » la remettra en place si besoin.`,
-      confirmLabel: `Supprimer (${targets.length})`,
+      message: "Sauvegarde téléchargée.",
+      confirmLabel: "Supprimer",
       destructive: true,
     });
     if (confirmed && (await erase(targets))) setCleaning(false);

@@ -87,10 +87,7 @@ export default function VoiceCards({ showToast }: Pick<SectionProps, "showToast"
           </button>
         )}
         <p className="text-[13px] text-muted">
-          Les voix viennent de cet appareil et de son navigateur : le choix vaut pour cet
-          appareil seulement. Une voix « en ligne » reçoit le texte lu chez l&apos;éditeur du
-          navigateur ; elle ne sert que si vous la choisissez, ou si l&apos;appareil n&apos;en a pas
-          d&apos;autre.
+          Une voix « en ligne » envoie le texte lu à l&apos;éditeur du navigateur.
         </p>
       </Card>
       <Card title="Dictée" description="Écrire un message à la voix">
@@ -101,9 +98,8 @@ export default function VoiceCards({ showToast }: Pick<SectionProps, "showToast"
           onChange={(value) => update("ai", { dictationLang: value })}
         />
         <p className="text-[13px] text-muted">
-          En français, dites « virgule », « point », « point d&apos;interrogation », « à la
-          ligne » ou « nouveau paragraphe ». La reconnaissance est faite par votre navigateur,
-          qui peut envoyer votre voix à son éditeur (Google, Microsoft ou Apple).
+          Dites « virgule », « point », « à la ligne ». Votre voix peut être envoyée à
+          l&apos;éditeur du navigateur.
         </p>
       </Card>
     </>

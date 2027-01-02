@@ -42,7 +42,7 @@ export default function PushListener() {
         // Ouvert derrière la saisie, le message passerait pour lu sans avoir été vu.
         showNotice(
           "Un email vous attend",
-          "Terminez d'abord votre saisie, puis ouvrez-le depuis le Courrier."
+          "Terminez d'abord votre saisie."
         );
       } else if (latest.current.pathname === "/email") {
         if (new URLSearchParams(window.location.search).has(SETTINGS_PARAM)) closeSettings();

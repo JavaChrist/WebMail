@@ -126,13 +126,13 @@ export default function PersonalAssistantCard({
         >
           <CopyField value={address} label="Adresse" showToast={showToast} />
           <CopyField value={`Bearer ${created.key}`} label="Clé" showToast={showToast} />
-          <Note>Copiez la clé maintenant : elle ne sera plus affichée.</Note>
+          <Note>Cette clé ne sera plus affichée.</Note>
         </Group>
       )}
       <form onSubmit={create} className="flex flex-col gap-4">
         <Group
           title="Ajouter un assistant"
-          hint="Une clé lui est propre, à couper quand vous voulez. Son usage et sa boîte ne changent plus ensuite."
+          hint="Son usage et sa boîte ne changent plus ensuite."
         >
           <input
             value={name}
@@ -164,7 +164,7 @@ export default function PersonalAssistantCard({
         </button>
       </form>
       {activity.length > 0 && (
-        <Group title="Dernières actions" hint="Gardées 90 jours, sans adresse ni contenu">
+        <Group title="Dernières actions" hint="Gardées 90 jours">
           <Rows>
             {activity.map((a) => (
               <Row

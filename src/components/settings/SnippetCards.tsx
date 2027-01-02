@@ -108,8 +108,7 @@ function useSnippetList(kind: SnippetKind, showToast: SectionProps["showToast"])
       )}
       <MailConfirmModal
         isOpen={!!removing}
-        title={kind === "signature" ? "Supprimer la signature" : "Supprimer le modèle"}
-        message={`« ${removing?.name ?? ""} » sera supprimé définitivement.`}
+        title={`Supprimer « ${removing?.name ?? ""} » ?`}
         confirmLabel="Supprimer"
         destructive
         loading={busy}

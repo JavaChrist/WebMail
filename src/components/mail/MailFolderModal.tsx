@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, FolderPlus, Pencil, Trash2, AlertTriangle } from "lucide-react";
+import { X, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { MailFolder, MailFolderNode } from "@/types/mail";
 import SelectMenu from "@/components/SelectMenu";
@@ -54,9 +54,6 @@ export default function MailFolderModal({
   if (!isOpen) return null;
 
   const isSystem = !!folder?.systemFolder;
-  const childCount = folder
-    ? folders.filter((f) => f.parentFolderId === folder.id).length
-    : 0;
 
   // Parents valides : Archives + tous les dossiers personnalisés (exclut le
   // dossier lui-même). Permet de créer des sous-dossiers dans « Archives ».
@@ -105,7 +102,7 @@ export default function MailFolderModal({
   const titles: Record<FolderModalMode, string> = {
     create: "Nouveau dossier",
     rename: "Renommer le dossier",
-    delete: "Supprimer le dossier",
+    delete: `Supprimer « ${folder?.name ?? ""} » ?`,
   };
 
   const Icon =
@@ -131,33 +128,7 @@ export default function MailFolderModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === "delete" ? (
-            <div className="space-y-3">
-              <div
-                className="flex items-start gap-3 p-3 rounded-lg bg-red-50"
-              >
-                <AlertTriangle
-                  size={20}
-                  className="text-red-500 flex-shrink-0 mt-0.5"
-                />
-                <div className="text-sm">
-                  <p>
-                    Voulez-vous vraiment supprimer le dossier «&nbsp;
-                    <span className="font-semibold">{folder?.name}</span>&nbsp;» ?
-                  </p>
-                  {childCount > 0 && (
-                    <p className="mt-1 opacity-80">
-                      {childCount} sous-dossier(s) seront rattachés à la racine.
-                    </p>
-                  )}
-                  <p className="mt-1 opacity-80">
-                    Les messages de ce dossier ne seront plus accessibles depuis
-                    l&apos;application.
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
+          {mode !== "delete" && (
             <>
               <div>
                 <label className="block text-sm font-medium mb-1">

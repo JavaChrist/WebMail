@@ -103,7 +103,7 @@ function AwayModal({
       }
     >
       <div className="flex flex-col gap-5">
-        <p className="break-words text-sm text-muted">Réponse envoyée depuis {account.email}</p>
+        <p className="break-words text-sm text-muted">Depuis {account.email}</p>
         <div className="flex flex-wrap gap-4">
           <label className={`${field} flex-[1_1_180px]`}>
             Premier jour
@@ -147,9 +147,7 @@ function AwayModal({
           />
         </label>
         <Note>
-          Chaque personne reçoit cette réponse une fois par semaine au plus. Les lettres
-          d&apos;information, les listes, les adresses « ne pas répondre » et les spams n&apos;en
-          reçoivent pas.
+          Une réponse par personne et par semaine.
         </Note>
       </div>
     </Modal>
@@ -200,9 +198,7 @@ export default function AwayCard({
         })}
       </Rows>
       <p className="text-[13px] text-muted">
-        La réponse part à la relève suivante, dans les 5 minutes, même quand WebMail est fermé. Si
-        un message d&apos;absence est déjà actif chez votre hébergeur, arrêtez-le pour ne pas
-        répondre deux fois.
+        Désactivez celui de votre hébergeur, sinon deux réponses partiront.
       </p>
 
       {editing && (

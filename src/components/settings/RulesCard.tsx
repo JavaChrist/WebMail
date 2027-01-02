@@ -34,7 +34,6 @@ import {
   FIELD,
   Group,
   LINK_BUTTON,
-  Note,
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
   Toggle,
@@ -405,11 +404,6 @@ export default function RulesCard({
 
   return (
     <Card title="Règles" description="Trier automatiquement les messages qui arrivent">
-      <Note>
-        Ces règles s&apos;ajoutent à celles de votre hébergeur, qui trie avant l&apos;arrivée
-        dans WebMail. Elles agissent quand WebMail relève la boîte, sur les nouveaux
-        messages de la réception.
-      </Note>
       <button
         type="button"
         disabled={!accounts.length}
@@ -530,8 +524,7 @@ export default function RulesCard({
       )}
       <MailConfirmModal
         isOpen={!!removing}
-        title="Supprimer la règle"
-        message={`« ${removing?.name ?? ""} » ne triera plus vos messages. Ceux déjà classés restent où ils sont.`}
+        title={`Supprimer « ${removing?.name ?? ""} » ?`}
         confirmLabel="Supprimer"
         destructive
         onCancel={() => setRemoving(null)}
@@ -542,8 +535,7 @@ export default function RulesCard({
       />
       <MailConfirmModal
         isOpen={!!applying}
-        title="Appliquer les règles"
-        message={`Les règles actives vont trier les ${APPLY_LIMIT} derniers messages de la réception de cette boîte, sur votre messagerie aussi.`}
+        title={`Trier les ${APPLY_LIMIT} derniers messages reçus ?`}
         confirmLabel="Appliquer"
         loading={busy}
         onCancel={() => setApplying(null)}
