@@ -9,6 +9,7 @@ import { useSettings } from "@/context/SettingsContext";
 import type { AppPath } from "@/lib/apps";
 import { signOutHere } from "@/lib/session";
 import { APPS } from "./apps";
+import ProfileMenu from "./profile/ProfileMenu";
 import IconTile from "@/components/settings/IconTile";
 import { openSettings } from "@/lib/settingsLink";
 
@@ -119,6 +120,7 @@ export default function AppRail() {
           <LogOut size={20} strokeWidth={1.8} />
           <span>Déconnexion</span>
         </button>
+        <ProfileMenu onSignOut={signOut} />
       </nav>
 
       <nav

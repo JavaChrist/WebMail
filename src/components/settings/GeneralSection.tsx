@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { APPS } from "@/components/apps";
 import { useSettings } from "@/context/SettingsContext";
@@ -8,6 +9,10 @@ import { ACCENTS, type Accent } from "@/lib/settings";
 import { BACKGROUND_CHOICES } from "@/lib/theme";
 import { SHORTCUT_PROFILES, type ShortcutProfile } from "@/lib/shortcuts";
 import ShortcutList from "@/components/shortcuts/ShortcutList";
+import Avatar from "@/components/profile/Avatar";
+import ProfileModal from "@/components/profile/ProfileModal";
+import { auth } from "@/config/firebase";
+import { fullName } from "@/lib/profile";
 import AppsCard from "./AppsCard";
 import type { SectionProps } from "./sections";
 import { Card, Group, Radios, SECONDARY_BUTTON, Select } from "./ui";
@@ -16,6 +21,8 @@ export default function GeneralSection({ showToast }: SectionProps) {
   const { settings, update, image, setImage } = useSettings();
   const { accent, background, imageFit, density, textSize, startPage, apps, shortcuts } =
     settings.general;
+  const [editingProfile, setEditingProfile] = useState(false);
+  const email = auth.currentUser?.email ?? "";
 
   const backgrounds = image
     ? [
@@ -38,6 +45,20 @@ export default function GeneralSection({ showToast }: SectionProps) {
 
   return (
     <>
+      <div className="flex min-h-[72px] items-center gap-3.5 rounded-[14px] bg-surface px-5 py-3.5">
+        <Avatar size={44} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15px] font-semibold">
+            {fullName(settings.profile) || "Mes coordonnées"}
+          </h2>
+          <p className="truncate text-[13px] text-muted">{email}</p>
+        </div>
+        <button type="button" className={SECONDARY_BUTTON} onClick={() => setEditingProfile(true)}>
+          Modifier
+        </button>
+      </div>
+      {editingProfile && <ProfileModal email={email} onClose={() => setEditingProfile(false)} />}
+
       <Card title="Thème" description="Couleurs, fond et densité de l'affichage" open>
         <Group title="Couleur principale">
           <div className="flex flex-wrap gap-2.5">
