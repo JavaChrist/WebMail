@@ -1,18 +1,21 @@
 "use client";
 
 import { ImagePlus } from "lucide-react";
+import { APPS } from "@/components/apps";
 import { useSettings } from "@/context/SettingsContext";
 import { prepareBackground } from "@/lib/backgroundImage";
 import { ACCENTS, type Accent } from "@/lib/settings";
 import { BACKGROUND_CHOICES } from "@/lib/theme";
 import { SHORTCUT_PROFILES, type ShortcutProfile } from "@/lib/shortcuts";
 import ShortcutList from "@/components/shortcuts/ShortcutList";
+import AppsCard from "./AppsCard";
 import type { SectionProps } from "./sections";
 import { Card, Group, Radios, SECONDARY_BUTTON, Select } from "./ui";
 
 export default function GeneralSection({ showToast }: SectionProps) {
   const { settings, update, image, setImage } = useSettings();
-  const { accent, background, imageFit, density, textSize, startPage, shortcuts } = settings.general;
+  const { accent, background, imageFit, density, textSize, startPage, apps, shortcuts } =
+    settings.general;
 
   const backgrounds = image
     ? [
@@ -135,16 +138,12 @@ export default function GeneralSection({ showToast }: SectionProps) {
         <Select
           label="Ouvrir WebMail sur"
           value={startPage}
-          choices={[
-            { value: "/email", label: "Courrier" },
-            { value: "/app", label: "Accueil" },
-            { value: "/calendar", label: "Agenda" },
-            { value: "/tasks", label: "Tâches" },
-            { value: "/contacts", label: "Contacts" },
-          ]}
+          choices={apps.map((value) => ({ value, label: APPS[value].label }))}
           onChange={(value) => update("general", { startPage: value })}
         />
       </Card>
+
+      <AppsCard />
 
       <Card title="Raccourcis clavier" description="Touches pour aller plus vite sur ordinateur">
         <Radios
