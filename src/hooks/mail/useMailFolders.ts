@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { auth } from "@/config/firebase";
+import { countsAsUnread } from "@/lib/badge";
 import type { MailFolder, MailFolderNode } from "@/types/mail";
 import {
   buildFolderTree,
@@ -81,11 +82,10 @@ export function useMailFolders(accountIds: string[], activeAccountId: string | n
   }, [foldersByAccount]);
 
   const totalUnreadByAccount = useMemo(() => {
-    // Seule la réception compte : un spam non lu n'est pas un message à lire.
     const totals: Record<string, number> = {};
     for (const [id, folders] of Object.entries(foldersByAccount)) {
       totals[id] = folders
-        .filter((f) => f.folderType === "inbox" || f.folderType === "custom")
+        .filter(countsAsUnread)
         .reduce((sum, f) => sum + (unreadByAccount[id]?.[f.id] ?? 0), 0);
     }
     return totals;

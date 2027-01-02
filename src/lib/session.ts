@@ -1,4 +1,5 @@
 import { auth } from "@/config/firebase";
+import { setBadge } from "@/lib/badge";
 import { disablePush } from "@/lib/pushClient";
 
 const PUSH_TIMEOUT_MS = 3000;
@@ -10,4 +11,5 @@ export async function signOutHere() {
     new Promise((resolve) => setTimeout(resolve, PUSH_TIMEOUT_MS)),
   ]);
   await auth.signOut();
+  await setBadge(0);
 }

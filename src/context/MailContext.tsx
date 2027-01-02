@@ -29,6 +29,8 @@ import { useSettings } from "@/context/SettingsContext";
 import { useMailSearch } from "@/hooks/mail/useMailSearch";
 import { apiJson } from "@/lib/mail/apiClient";
 import type { Settings } from "@/lib/settings";
+import { auth } from "@/config/firebase";
+import { setBadge, unreadTotal } from "@/lib/badge";
 import { MESSAGES_EVENT, OPEN_MESSAGE_EVENT } from "@/lib/settingsLink";
 import { addBlockedSender } from "@/lib/mail/accountService";
 import { buildFromDraft, buildReply, parseMailto, type ReplyMode } from "@/lib/mail/compose";
@@ -209,6 +211,14 @@ export function MailProvider({
     (activeAccountId && foldersApi.treeByAccount[activeAccountId]) || NO_TREE;
   const unreadCounts =
     (activeAccountId && foldersApi.unreadByAccount[activeAccountId]) || NO_COUNTS;
+
+  // Avant la connexion, la liste des comptes est vide : ne rien effacer.
+  const badge = accountsLoading || !auth.currentUser
+    ? null
+    : unreadTotal(accountIds, foldersApi.unreadByAccount, foldersApi.totalUnreadByAccount);
+  useEffect(() => {
+    if (badge !== null) setBadge(badge);
+  }, [badge]);
 
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const messagesApi = useMailMessages(activeAccountId, selectedFolderId);
