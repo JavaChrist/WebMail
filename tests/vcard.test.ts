@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contactsToVcf, parseVcf } from "@/lib/vcard";
-import type { Contact } from "@/components/contacts/ContactModal";
+import type { Contact } from "@/types/contact";
 
 const contact: Contact = {
   nom: "D'Été; fils",

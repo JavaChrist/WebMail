@@ -1,339 +1,128 @@
 "use client";
-import { Fragment, useEffect, useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
-import { X } from "lucide-react";
-import { useUnsavedWork } from "@/hooks/useUnsavedWork";
+
+import { useState } from "react";
+import Modal from "@/components/Modal";
 import SelectMenu from "@/components/SelectMenu";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/settings/ui";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
+import { contactCategories, type Contact, type ContactCategory } from "@/types/contact";
 
-// Types et constantes
-export const contactCategories = {
-  personal: { label: "Personnel", color: "#3b82f6" },
-  professional: { label: "Professionnel", color: "#10b981" },
-  family: { label: "Famille", color: "#f59e0b" },
-  other: { label: "Autre", color: "#6b7280" },
-} as const;
+const INPUT =
+  "min-h-[44px] w-full rounded-[9px] border bg-surface px-3 text-base font-normal text-ink sm:text-sm";
+const LABEL = "flex min-w-0 flex-col gap-1.5 text-[13px] font-semibold";
 
-export type ContactCategory = keyof typeof contactCategories;
-
-export interface Contact {
-  id?: string;
-  userId?: string;
-  nom: string;
-  prenom: string;
-  email: string;
-  telephone: string;
-  entreprise?: string;
-  adresse?: string;
-  codePostal?: string;
-  ville?: string;
-  notes?: string;
-  categorie: ContactCategory;
-}
-
-interface ContactModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onSave: (contact: Contact) => void;
-  onDelete?: (contact: Contact) => void;
-  selectedContact?: Contact;
-}
-
+/** Création ou modification d'une fiche. Monté seulement quand il est ouvert. */
 export default function ContactModal({
-  isOpen,
+  contact: initial,
   onClose,
   onSave,
-  onDelete,
-  selectedContact,
-}: ContactModalProps) {
-  const [contact, setContact] = useState<Contact>({
-    nom: "",
-    prenom: "",
-    email: "",
-    telephone: "",
-    entreprise: "",
-    adresse: "",
-    codePostal: "",
-    ville: "",
-    notes: "",
-    categorie: "personal",
-  });
-
-  useEffect(() => {
-    if (selectedContact) {
-      setContact(selectedContact);
-    } else {
-      setContact({
-        nom: "",
-        prenom: "",
-        email: "",
-        telephone: "",
-        entreprise: "",
-        adresse: "",
-        codePostal: "",
-        ville: "",
-        notes: "",
-        categorie: "personal",
-      });
+}: {
+  contact?: Contact;
+  onClose: () => void;
+  /** Rend `false` si l'enregistrement échoue : la saisie reste alors ouverte. */
+  onSave: (contact: Contact) => Promise<boolean>;
+}) {
+  const [contact, setContact] = useState<Contact>(
+    initial ?? {
+      nom: "",
+      prenom: "",
+      email: "",
+      telephone: "",
+      entreprise: "",
+      adresse: "",
+      codePostal: "",
+      ville: "",
+      notes: "",
+      categorie: "personal",
     }
-  }, [selectedContact]);
+  );
+  const [saving, setSaving] = useState(false);
+  useUnsavedWork(true);
 
-  // Effet séparé pour réinitialiser le formulaire quand la modal se ferme
-  useUnsavedWork(isOpen);
-
-  useEffect(() => {
-    if (!isOpen) {
-      setContact({
-        nom: "",
-        prenom: "",
-        email: "",
-        telephone: "",
-        entreprise: "",
-        adresse: "",
-        codePostal: "",
-        ville: "",
-        notes: "",
-        categorie: "personal",
-      });
-    }
-  }, [isOpen]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!contact.nom) {
-      return;
-    }
-    try {
-      await onSave(contact);
-      onClose();
-    } catch (error) {
-      console.error("Erreur lors de la sauvegarde du contact:", error);
-    }
-  };
+  const field = (
+    name: Exclude<keyof Contact, "id" | "userId" | "categorie">,
+    label: string,
+    props: React.ComponentPropsWithoutRef<"input"> = {},
+    wrap = ""
+  ) => (
+    <label className={`${LABEL} ${wrap}`}>
+      {label}
+      <input
+        type="text"
+        autoComplete="off"
+        {...props}
+        value={contact[name] ?? ""}
+        onChange={(e) => setContact({ ...contact, [name]: e.target.value })}
+        className={INPUT}
+      />
+    </label>
+  );
 
   return (
-    <Transition appear show={isOpen} as={Fragment}>
-      <Dialog as="div" className="relative z-50" onClose={onClose}>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-black bg-opacity-40" />
-        </Transition.Child>
-
-        <div className="fixed inset-0 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
-            <Transition.Child
-              as={Fragment}
-              enter="ease-out duration-300"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="ease-in duration-200"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
-            >
-              <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface p-4 md:p-6 text-left align-middle shadow-xl transition-all">
-                <Dialog.Title
-                  as="h3"
-                  className="text-lg md:text-xl font-medium leading-6 text-ink flex justify-between items-center"
-                >
-                  {selectedContact ? "Modifier le contact" : "Nouveau contact"}
-                  <button
-                    onClick={onClose}
-                    className="text-muted hover:text-ink"
-                  >
-                    <X size={24} />
-                  </button>
-                </Dialog.Title>
-
-                <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-ink">
-                        Nom *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={contact.nom}
-                        onChange={(e) =>
-                          setContact({ ...contact, nom: e.target.value })
-                        }
-                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-ink">
-                        Prénom
-                      </label>
-                      <input
-                        type="text"
-                        value={contact.prenom}
-                        onChange={(e) =>
-                          setContact({ ...contact, prenom: e.target.value })
-                        }
-                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-ink">
-                        Email
-                      </label>
-                      <input
-                        type="email"
-                        value={contact.email}
-                        onChange={(e) =>
-                          setContact({ ...contact, email: e.target.value })
-                        }
-                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-ink">
-                        Téléphone
-                      </label>
-                      <input
-                        type="tel"
-                        value={contact.telephone}
-                        onChange={(e) =>
-                          setContact({ ...contact, telephone: e.target.value })
-                        }
-                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-ink">
-                      Entreprise
-                    </label>
-                    <input
-                      type="text"
-                      value={contact.entreprise}
-                      onChange={(e) =>
-                        setContact({ ...contact, entreprise: e.target.value })
-                      }
-                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-ink">
-                      Adresse
-                    </label>
-                    <input
-                      type="text"
-                      value={contact.adresse}
-                      onChange={(e) =>
-                        setContact({ ...contact, adresse: e.target.value })
-                      }
-                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-ink">
-                        Code postal
-                      </label>
-                      <input
-                        type="text"
-                        value={contact.codePostal}
-                        onChange={(e) =>
-                          setContact({ ...contact, codePostal: e.target.value })
-                        }
-                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-ink">
-                        Ville
-                      </label>
-                      <input
-                        type="text"
-                        value={contact.ville}
-                        onChange={(e) =>
-                          setContact({ ...contact, ville: e.target.value })
-                        }
-                        className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-ink">
-                      Catégorie
-                    </label>
-                    <SelectMenu
-                      value={contact.categorie}
-                      onChange={(e) =>
-                        setContact({
-                          ...contact,
-                          categorie: e.target.value as ContactCategory,
-                        })
-                      }
-                      className="rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                      wrapClassName="mt-1 w-full"
-                    >
-                      {Object.entries(contactCategories).map(([key, value]) => (
-                        <option key={key} value={key}>
-                          {value.label}
-                        </option>
-                      ))}
-                    </SelectMenu>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-ink">
-                      Notes
-                    </label>
-                    <textarea
-                      value={contact.notes}
-                      onChange={(e) =>
-                        setContact({ ...contact, notes: e.target.value })
-                      }
-                      rows={3}
-                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent-text"
-                    />
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-4 justify-end mt-6">
-                    {selectedContact && onDelete && (
-                      <button
-                        type="button"
-                        onClick={() => onDelete(selectedContact)}
-                        className="px-4 py-2 text-sm font-medium text-red-700 bg-red-100 hover:bg-red-200 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
-                      >
-                        Supprimer
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="px-4 py-2 text-sm font-medium text-ink bg-subtle hover:bg-line rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-line"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 text-sm font-medium text-white bg-accent hover:bg-accent-strong rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-accent-text"
-                    >
-                      {selectedContact ? "Mettre à jour" : "Créer"}
-                    </button>
-                  </div>
-                </form>
-              </Dialog.Panel>
-            </Transition.Child>
-          </div>
-        </div>
-      </Dialog>
-    </Transition>
+    <Modal
+      title={initial ? "Modifier le contact" : "Nouveau contact"}
+      width="sm:max-w-xl"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
+            Annuler
+          </button>
+          <button
+            type="submit"
+            form="contact-form"
+            disabled={saving}
+            className={PRIMARY_BUTTON}
+          >
+            {initial ? "Enregistrer" : "Créer le contact"}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="contact-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaving(true);
+          if (!(await onSave(contact))) setSaving(false);
+        }}
+        className="grid grid-cols-1 gap-4 sm:grid-cols-6"
+      >
+        {field("prenom", "Prénom", { autoFocus: !initial }, "sm:col-span-3")}
+        {field("nom", "Nom", { required: !contact.prenom }, "sm:col-span-3")}
+        {field("email", "Email", { type: "email" }, "sm:col-span-3")}
+        {field("telephone", "Téléphone", { type: "tel" }, "sm:col-span-3")}
+        {field("entreprise", "Entreprise", {}, "sm:col-span-3")}
+        <label className={`${LABEL} sm:col-span-3`}>
+          Catégorie
+          <SelectMenu
+            value={contact.categorie}
+            onChange={(e) =>
+              setContact({ ...contact, categorie: e.target.value as ContactCategory })
+            }
+            className={INPUT}
+            wrapClassName="w-full"
+          >
+            {Object.entries(contactCategories).map(([key, { label }]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </SelectMenu>
+        </label>
+        {field("adresse", "Adresse", {}, "sm:col-span-6")}
+        {field("codePostal", "Code postal", {}, "sm:col-span-2")}
+        {field("ville", "Ville", {}, "sm:col-span-4")}
+        <label className={`${LABEL} sm:col-span-6`}>
+          Notes
+          <textarea
+            value={contact.notes ?? ""}
+            onChange={(e) => setContact({ ...contact, notes: e.target.value })}
+            rows={3}
+            className={`${INPUT} py-2.5`}
+          />
+        </label>
+      </form>
+    </Modal>
   );
 }
