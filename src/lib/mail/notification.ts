@@ -15,6 +15,8 @@ export interface Notice {
   tag: string;
   url: string;
   messageId?: string;
+  /** Non lus de toutes les boîtes, pour la pastille de l'icône. */
+  unread?: number;
 }
 
 /** Au-delà, une seule notification annonce tout le lot. */

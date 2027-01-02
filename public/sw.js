@@ -1,6 +1,6 @@
 /* Service worker minimal (PWA) — cache du shell + offline basique.
    N'intercepte JAMAIS /api/* ni les origines externes (Firebase, OpenAI/Anthropic…). */
-const CACHE = "webmail-shell-v9";
+const CACHE = "webmail-shell-v10";
 const SHELL = ["/", "/icone/app-icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -67,6 +67,16 @@ self.addEventListener("fetch", (event) => {
 const openWindows = () =>
   self.clients.matchAll({ type: "window", includeUncontrolled: true });
 
+/** Pastille de l'icône : fonctionne aussi quand aucune fenêtre n'est ouverte. */
+async function showUnread(count) {
+  if (typeof count !== "number" || !self.navigator.setAppBadge) return;
+  try {
+    await (count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge());
+  } catch {
+    /* le système n'affiche pas de pastille */
+  }
+}
+
 self.addEventListener("push", (event) => {
   let notice = {};
   try {
@@ -82,6 +92,7 @@ self.addEventListener("push", (event) => {
         icon: "/icone/app-icon-192.png",
         data: { url: notice.url || "/email", messageId: notice.messageId },
       }),
+      showUnread(notice.unread),
       openWindows().then((windows) =>
         windows.forEach((w) => w.postMessage({ type: "new-mail" }))
       ),

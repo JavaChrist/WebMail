@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { SettingsProvider } from "@/context/SettingsContext";
 import ServiceWorkerRegister from "./ServiceWorkerRegister";
 import PushListener from "./PushListener";
+import AppBadge from "./AppBadge";
 import AppRail from "@/components/AppRail";
 import SettingsDialog from "@/components/settings/SettingsDialog";
 import UpdateModal from "@/components/system/UpdateModal";
@@ -23,6 +24,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <SettingsProvider>
       <ServiceWorkerRegister />
       <PushListener />
+      <AppBadge />
       {/* Pas pendant une connexion ou une inscription : la saisie serait perdue. */}
       {!isBare && <UpdateModal />}
       {isBare ? (

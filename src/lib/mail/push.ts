@@ -2,7 +2,9 @@ import { createECDH, createHash, hkdfSync } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import webpush from "web-push";
 import { adminDb } from "@/config/firebase-admin";
+import { countsAsUnread } from "@/lib/badge";
 import { ApiError } from "./apiAuth";
+import { loadServerFolders } from "./imapFolders";
 import { insecureMailAllowed } from "./netGuard";
 import {
   buildNotices,
@@ -103,6 +105,33 @@ async function send({ ref, data }: DeviceDoc, notice: Notice): Promise<boolean> 
   }
 }
 
+/** Non lus de toutes les boîtes ; absent si le compte échoue, l'annonce part quand même. */
+async function countUnread(uid: string): Promise<number | undefined> {
+  try {
+    const accounts = await adminDb
+      .collection("mailAccounts")
+      .where("userId", "==", uid)
+      .select()
+      .get();
+    const folders = (await Promise.all(accounts.docs.map((d) => loadServerFolders(d.id)))).flat();
+    const counts = await Promise.all(
+      folders.filter(countsAsUnread).map((f) =>
+        adminDb
+          .collection("mailMessages")
+          .where("userId", "==", uid)
+          .where("primaryFolderId", "==", f.id)
+          .where("read", "==", false)
+          .count()
+          .get()
+      )
+    );
+    return counts.reduce((sum, c) => sum + c.data().count, 0);
+  } catch (error) {
+    console.error("Non lus non comptés:", describe(error));
+    return undefined;
+  }
+}
+
 export async function sendTest(uid: string, endpoint: unknown) {
   const device = await readDevice(uid, endpoint);
   const sent =
@@ -112,6 +141,7 @@ export async function sendTest(uid: string, endpoint: unknown) {
       body: "Vos nouveaux emails s'annonceront ici.",
       tag: "test",
       url: "/email",
+      unread: await countUnread(uid),
     }).catch((error) => {
       console.error("Essai de notification refusé:", describe(error));
       throw new ApiError("Le service de notification de ce navigateur a refusé l'envoi", 502);
@@ -137,6 +167,8 @@ export async function notifyArrivals(
       .collection(SUBSCRIPTIONS)
       .where("userId", "==", account.userId)
       .get();
+    if (devices.empty) return;
+    const unread = await countUnread(account.userId);
     const results = await Promise.allSettled(
       devices.docs.flatMap((d) => {
         const data = d.data();
@@ -144,7 +176,7 @@ export async function notifyArrivals(
           { id: account.id, name: account.displayName },
           arrivals,
           data.detail !== false
-        ).map((notice) => send({ ref: d.ref, data }, notice));
+        ).map((notice) => send({ ref: d.ref, data }, { ...notice, unread }));
       })
     );
     for (const r of results) {
