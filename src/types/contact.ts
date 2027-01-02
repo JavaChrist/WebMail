@@ -19,5 +19,7 @@ export interface Contact {
   codePostal?: string;
   ville?: string;
   notes?: string;
+  /** « AAAA-MM-JJ », « --MM-JJ » sans l'année, ou "" (voir `lib/birthdays`). */
+  anniversaire?: string;
   categorie: ContactCategory;
 }

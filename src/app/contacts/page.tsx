@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { ContactRound, PanelLeft, Search, UserPlus, X } from "lucide-react";
 import { auth } from "@/config/firebase";
@@ -33,8 +33,9 @@ import { contactCategories, type Contact, type ContactCategory } from "@/types/c
 
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
-export default function ContactsPage() {
+function Contacts() {
   const router = useRouter();
+  const linked = useSearchParams().get("fiche");
   const { nameFormat } = useSettings().settings.contacts;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,6 +50,7 @@ export default function ContactsPage() {
   const [cleaning, setCleaning] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
+  const opened = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const notify = useCallback((message: string, error = false) => {
@@ -60,14 +62,22 @@ export default function ContactsPage() {
 
   const reload = useCallback(async () => {
     try {
-      setContacts(await listContacts());
+      const list = await listContacts();
+      setContacts(list);
+      // Fiche demandée par un lien : montrée dans la vue qui la contient.
+      const target = opened.current ? undefined : list.find((c) => c.id === linked);
+      opened.current = true;
+      if (target) {
+        setView(inView(target, "people") ? "people" : "automatic");
+        setOpenId(target.id!);
+      }
     } catch (error) {
       console.error("Erreur lors du chargement des contacts:", error);
       notify("Les contacts n'ont pas pu être chargés", true);
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [notify, linked]);
 
   useEffect(
     () =>
@@ -197,10 +207,12 @@ export default function ContactsPage() {
   const importFile = async (file: File) => {
     setDrawerOpen(false);
     try {
-      const { added, skipped } = await importContacts(file);
+      const { added, skipped, birthdays } = await importContacts(file);
       await reload();
       notify(
-        `${plural(added, "contact")} en plus${skipped ? `, ${skipped} déjà dans le carnet` : ""}`
+        `${plural(added, "contact")} en plus${skipped ? `, ${skipped} déjà dans le carnet` : ""}${
+          birthdays ? `, ${plural(birthdays, "anniversaire")} en plus` : ""
+        }`
       );
     } catch (error) {
       notify(error instanceof Error ? error.message : "L'import a échoué", true);
@@ -380,5 +392,13 @@ export default function ContactsPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function ContactsPage() {
+  return (
+    <Suspense>
+      <Contacts />
+    </Suspense>
   );
 }

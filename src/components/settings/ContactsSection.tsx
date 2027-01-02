@@ -65,10 +65,10 @@ export default function ContactsSection({ showToast }: SectionProps) {
                 e.target.value = "";
                 if (!file) return;
                 run(async () => {
-                  const { added, skipped } = await importContacts(file);
+                  const { added, skipped, birthdays } = await importContacts(file);
                   return `${added} contact(s) importé(s)${
                     skipped ? `, ${skipped} déjà présent(s)` : ""
-                  }`;
+                  }${birthdays ? `, ${birthdays} anniversaire(s) ajouté(s)` : ""}`;
                 }, "Erreur lors de l'import");
               }}
             />

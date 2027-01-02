@@ -1,4 +1,5 @@
 /** Réglages de l'application : valeurs permises, valeurs par défaut, contrôle. */
+import { homeBlock, readHomeBlocks } from "./homeBlocks";
 import { readAways } from "./mail/away";
 import { readRules } from "./mail/rules";
 import { SPEECH_LANGUAGES, type SpeechLang } from "./mail/speech";
@@ -76,6 +77,7 @@ const RULES = {
     density: oneOf(["comfortable", "compact"] as const),
     textSize: oneOf(["normal", "large", "xlarge"] as const),
     startPage: oneOf(["/email", "/app", "/calendar", "/tasks", "/contacts"] as const),
+    homeBlocks: readHomeBlocks,
   },
   mail: {
     layout: oneOf(["right", "bottom", "list"] as const),
@@ -147,6 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
     density: "comfortable",
     textSize: "normal",
     startPage: "/email",
+    homeBlocks: [homeBlock("unread"), homeBlock("today"), homeBlock("tasks")],
   },
   mail: {
     layout: "right",

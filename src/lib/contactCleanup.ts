@@ -30,7 +30,7 @@ function isService(contact: Contact): boolean {
 /** Une fiche classée ou complétée à la main n'est jamais proposée. */
 const isCurated = (c: Contact) =>
   c.categorie !== "other" ||
-  [c.telephone, c.entreprise, c.adresse, c.codePostal, c.ville, c.notes].some((v) => v?.trim());
+  [c.telephone, c.entreprise, c.adresse, c.codePostal, c.ville, c.notes, c.anniversaire].some((v) => v?.trim());
 
 /** Répartit le carnet ; `written` : adresses, en minuscules, à qui l'utilisateur a écrit. */
 export function cleanupLots(contacts: Contact[], written: ReadonlySet<string>): CleanupLots {

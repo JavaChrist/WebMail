@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import BirthdayField from "./BirthdayField";
 import Modal from "@/components/Modal";
 import SelectMenu from "@/components/SelectMenu";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/settings/ui";
@@ -33,6 +34,7 @@ export default function ContactModal({
       codePostal: "",
       ville: "",
       notes: "",
+      anniversaire: "",
       categorie: "personal",
     }
   );
@@ -40,7 +42,7 @@ export default function ContactModal({
   useUnsavedWork(true);
 
   const field = (
-    name: Exclude<keyof Contact, "id" | "userId" | "categorie">,
+    name: Exclude<keyof Contact, "id" | "userId" | "categorie" | "anniversaire">,
     label: string,
     props: React.ComponentPropsWithoutRef<"input"> = {},
     wrap = ""
@@ -110,6 +112,12 @@ export default function ContactModal({
             ))}
           </SelectMenu>
         </label>
+        <BirthdayField
+          value={contact.anniversaire}
+          onChange={(anniversaire) => setContact((c) => ({ ...c, anniversaire }))}
+          inputClass={INPUT}
+          className="sm:col-span-6"
+        />
         {field("adresse", "Adresse", {}, "sm:col-span-6")}
         {field("codePostal", "Code postal", {}, "sm:col-span-2")}
         {field("ville", "Ville", {}, "sm:col-span-4")}
