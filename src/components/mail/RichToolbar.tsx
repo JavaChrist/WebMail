@@ -19,7 +19,6 @@ import {
 import type { RichText } from "@/hooks/mail/useRichText";
 import { FONTS, FONT_SIZES } from "@/lib/settings";
 import SelectMenu from "@/components/SelectMenu";
-import { askText } from "@/lib/dialogs";
 
 const BUTTON =
   "flex h-9 w-9 flex-none items-center justify-center rounded-lg hover:bg-subtle";
@@ -188,15 +187,7 @@ export default function RichToolbar({
               exec("insertOrderedList")
             )}
             {divider}
-            {tool("Insérer un lien", <Link2 size={17} />, async () => {
-              const url = await askText({
-                title: "Insérer un lien",
-                field: { label: "Adresse du lien", value: "https://" },
-                confirmLabel: "Insérer",
-              });
-              // Une fois la fenêtre fermée : elle rend d'abord le curseur au bouton.
-              if (url) setTimeout(() => exec("createLink", url), 50);
-            })}
+            {tool("Insérer un lien", <Link2 size={17} />, rich.insertLink)}
             {tool("Insérer une image", <ImageIcon size={17} />, () => fileRef.current?.click())}
             <input
               ref={fileRef}

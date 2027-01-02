@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askText } from "@/lib/dialogs";
 import { prepareImage } from "@/lib/mail/editorImage";
 import { sanitizeForEditor } from "@/lib/mail/mailHtml";
 
@@ -101,6 +102,16 @@ export function useRichText(
     [exec, changed, onError]
   );
 
+  const insertLink = useCallback(async () => {
+    const url = await askText({
+      title: "Insérer un lien",
+      field: { label: "Adresse du lien", value: "https://" },
+      confirmLabel: "Insérer",
+    });
+    // Une fois la fenêtre fermée : elle rend d'abord le curseur au bouton.
+    if (url) setTimeout(() => exec("createLink", url), 50);
+  }, [exec]);
+
   const onPaste = useCallback(
     (e: React.ClipboardEvent) => {
       const html = e.clipboardData.getData("text/html");
@@ -121,7 +132,7 @@ export function useRichText(
     setImage(e.target instanceof HTMLImageElement ? e.target : null);
   }, []);
 
-  return { exec, textBefore, insertImage, image, setImage, changed, editorProps: { onPaste, onClick } };
+  return { exec, textBefore, insertImage, insertLink, image, setImage, changed, editorProps: { onPaste, onClick } };
 }
 
 export type RichText = ReturnType<typeof useRichText>;

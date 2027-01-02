@@ -9,6 +9,7 @@ import AppRail from "@/components/AppRail";
 import SettingsDialog from "@/components/settings/SettingsDialog";
 import UpdateModal from "@/components/system/UpdateModal";
 import ImageBackdrop from "@/components/ImageBackdrop";
+import ShortcutHost from "@/components/shortcuts/ShortcutHost";
 import DialogHost from "@/components/DialogHost";
 
 /** Pages rendues seules : redirection de départ et authentification. */
@@ -34,6 +35,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <ImageBackdrop />
             <main className="relative h-full overflow-y-auto pt-safe">{children}</main>
           </div>
+          <ShortcutHost />
           <Suspense>
             <SettingsDialog />
           </Suspense>

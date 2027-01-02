@@ -5,12 +5,14 @@ import { useSettings } from "@/context/SettingsContext";
 import { prepareBackground } from "@/lib/backgroundImage";
 import { ACCENTS, type Accent } from "@/lib/settings";
 import { BACKGROUND_CHOICES } from "@/lib/theme";
+import { SHORTCUT_PROFILES, type ShortcutProfile } from "@/lib/shortcuts";
+import ShortcutList from "@/components/shortcuts/ShortcutList";
 import type { SectionProps } from "./sections";
-import { Card, Group, SECONDARY_BUTTON, Select } from "./ui";
+import { Card, Group, Radios, SECONDARY_BUTTON, Select } from "./ui";
 
 export default function GeneralSection({ showToast }: SectionProps) {
   const { settings, update, image, setImage } = useSettings();
-  const { accent, background, imageFit, density, textSize, startPage } = settings.general;
+  const { accent, background, imageFit, density, textSize, startPage, shortcuts } = settings.general;
 
   const backgrounds = image
     ? [
@@ -142,6 +144,19 @@ export default function GeneralSection({ showToast }: SectionProps) {
           ]}
           onChange={(value) => update("general", { startPage: value })}
         />
+      </Card>
+
+      <Card title="Raccourcis clavier" description="Touches pour aller plus vite sur ordinateur">
+        <Radios
+          title="Touches identiques à celles de"
+          value={shortcuts}
+          choices={(Object.keys(SHORTCUT_PROFILES) as ShortcutProfile[]).map((value) => ({
+            value,
+            label: SHORTCUT_PROFILES[value],
+          }))}
+          onChange={(value) => update("general", { shortcuts: value })}
+        />
+        {shortcuts !== "none" && <ShortcutList profile={shortcuts} />}
       </Card>
     </>
   );

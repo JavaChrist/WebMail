@@ -10,6 +10,7 @@ import MailMessageList from "./MailMessageList";
 import MailMessageView from "./MailMessageView";
 import MailComposeModal from "./MailComposeModal";
 import MailSearchResults from "./MailSearchResults";
+import { useShortcuts } from "@/hooks/useShortcuts";
 import Toast from "@/components/Toast";
 
 /**
@@ -37,7 +38,19 @@ function paneClasses(mode: MailViewMode, open: boolean): [string, string] {
 }
 
 export default function MailLayout() {
-  const { selectedMessage, toast, viewMode, searchActive, openCompose } = useMail();
+  const {
+    selectedMessage,
+    toast,
+    viewMode,
+    searchActive,
+    searchResults,
+    listedMessages,
+    openCompose,
+    openMessage,
+    openNeighbour,
+    folders,
+    selectFolder,
+  } = useMail();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -50,6 +63,26 @@ export default function MailLayout() {
       ?.querySelector(`[data-message="${CSS.escape(openId)}"]`)
       ?.scrollIntoView({ block: "nearest" });
   }, [openId]);
+
+  const goTo = (type: "inbox" | "sent" | "drafts") => {
+    const folder = folders.find((f) => f.folderType === type);
+    if (folder) selectFolder(folder.id);
+  };
+  useShortcuts({
+    mailNew: () => openCompose(),
+    mailInbox: () => goTo("inbox"),
+    mailSent: () => goTo("sent"),
+    mailDrafts: () => goTo("drafts"),
+    mailNext: () => {
+      // Aucun message ouvert : on commence par le premier de la liste.
+      const [first] = searchActive ? searchResults : listedMessages;
+      if (selectedMessage) openNeighbour(1);
+      else if (first && !first.isDraft) openMessage(first);
+    },
+    mailPrevious: () => {
+      if (selectedMessage) openNeighbour(-1);
+    },
+  });
 
   const toggleSidebar = () => {
     if (window.innerWidth < 768) setMobileOpen((v) => !v);

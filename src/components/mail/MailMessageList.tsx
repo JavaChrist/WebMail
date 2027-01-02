@@ -22,6 +22,7 @@ import { format, isThisWeek, isToday, isYesterday } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
+import { useShortcuts } from "@/hooks/useShortcuts";
 import { readStyle } from "./readStyle";
 import type { MailMessage } from "@/types/mail";
 import Checkbox from "./Checkbox";
@@ -109,6 +110,25 @@ export default function MailMessageList() {
   const reply = (mode: ReplyMode) => {
     if (single) openReply(single, mode);
   };
+
+  // Les messages cochés passent avant le message ouvert.
+  useShortcuts(
+    targets.length
+      ? {
+          mailReply: () => reply("reply"),
+          mailReplyAll: () => reply("replyAll"),
+          mailForward: () => reply("forward"),
+          mailArchive: () => runOnTargets(archiveMessage),
+          mailDelete: () => runOnTargets(trashMessage),
+          mailRead: () => runOnTargets((list) => markRead(list, true)),
+          mailUnread: () => runOnTargets((list) => markRead(list, false)),
+          mailStar: () => runOnTargets(toggleStars),
+          mailSpam: () => runOnTargets(spamMessage),
+          mailNotSpam: () => undefined,
+        }
+      : {},
+    1
+  );
 
   /** Dans Envoyés et Brouillons, c'est le destinataire qui est utile. */
   const senderLabel = (m: MailMessage) => {

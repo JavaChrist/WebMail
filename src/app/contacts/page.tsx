@@ -29,6 +29,7 @@ import {
   saveContact,
 } from "@/lib/contacts";
 import { askConfirm } from "@/lib/dialogs";
+import { useShortcuts } from "@/hooks/useShortcuts";
 import { contactCategories, type Contact, type ContactCategory } from "@/types/contact";
 
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
@@ -233,6 +234,8 @@ function Contacts() {
     setEditing("new");
   };
 
+  useShortcuts({ contactNew: loading ? undefined : create });
+
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -290,6 +293,7 @@ function Contacts() {
             <Search size={18} className="flex-none" />
             <input
               type="text"
+              data-search
               value={search}
               onChange={(e) => show({ search: e.target.value })}
               aria-label="Rechercher dans tous les contacts"
