@@ -35,6 +35,12 @@ WebMail est une application de messagerie web moderne développée avec Next.js,
 - Interface personnalisée en français
 - Synchronisation avec Firebase
 
+### ✅ Tâches
+
+- Listes personnelles, échéance, priorité et notes
+- Vues Aujourd'hui, À venir, Toutes et Terminées, rangées par échéance
+- Ajout rapide, recherche dans toutes les listes
+
 ### 🤖 Connecteur pour Claude, ChatGPT et un assistant personnel
 
 - Adresse à ajouter dans l'assistant : `https://<votre-domaine>/mcp` (Réglages, Assistant IA)

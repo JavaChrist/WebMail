@@ -7,6 +7,7 @@ import { Popover } from "@headlessui/react";
 import {
   Calendar,
   LayoutDashboard,
+  ListTodo,
   LogOut,
   Mail,
   Settings,
@@ -19,6 +20,7 @@ import { openSettings } from "@/lib/settingsLink";
 const APPS = [
   { href: "/email", icon: Mail, label: "Courrier", color: "#1D64C8" },
   { href: "/calendar", icon: Calendar, label: "Agenda", color: "#0F766E" },
+  { href: "/tasks", icon: ListTodo, label: "Tâches", color: "#4338CA" },
   { href: "/contacts", icon: Users, label: "Contacts", color: "#A16207" },
   { href: "/app", icon: LayoutDashboard, label: "Accueil", color: "#C2410C" },
 ];
@@ -130,10 +132,10 @@ export default function AppRail() {
 
       <nav
         aria-label="Applications"
-        className="order-last flex flex-none gap-1 bg-rail px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-rail-text md:hidden"
+        className="order-last flex flex-none gap-0.5 bg-rail px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-rail-text md:hidden"
       >
-        {APPS.map((item) => link(item, "min-h-[48px] flex-1"))}
-        {settings("min-h-[48px] flex-1")}
+        {APPS.map((item) => link(item, "min-h-[48px] min-w-0 flex-1"))}
+        {settings("min-h-[48px] min-w-0 flex-1")}
       </nav>
     </>
   );

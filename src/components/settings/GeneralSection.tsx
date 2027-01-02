@@ -124,6 +124,7 @@ export default function GeneralSection({ showToast }: SectionProps) {
             { value: "/email", label: "Courrier" },
             { value: "/app", label: "Accueil" },
             { value: "/calendar", label: "Agenda" },
+            { value: "/tasks", label: "Tâches" },
             { value: "/contacts", label: "Contacts" },
           ]}
           onChange={(value) => update("general", { startPage: value })}
