@@ -19,6 +19,7 @@ import {
   type SettingsPatch,
   type SettingsSection,
 } from "@/lib/settings";
+import { toObjectUrl } from "@/lib/backgroundImage";
 import { applyTheme, buildTheme, type CustomImage } from "@/lib/theme";
 
 const SETTINGS_KEY = "webmail.settings";
@@ -62,6 +63,16 @@ function write(key: string, value: unknown): boolean {
 interface Stored {
   uid: string | null;
   settings: Settings;
+}
+
+/** Image gardée sur l'appareil, avec une adresse utilisable comme fond. */
+function readImage(): CustomImage | null {
+  const stored = read<CustomImage>(IMAGE_KEY);
+  try {
+    return stored && { ...stored, url: toObjectUrl(stored.url) };
+  } catch {
+    return null;
+  }
 }
 
 /** Réglages de l'appareil, ou reprise de ceux d'avant l'écran Réglages. */
@@ -126,7 +137,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const stored = readStored();
     uidRef.current = stored.uid;
     setSettings(stored.settings);
-    setImageState(read<CustomImage>(IMAGE_KEY));
+    setImageState(readImage());
     setReady(true);
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -187,8 +198,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   const setImage = useCallback(
     (value: CustomImage) => {
-      write(IMAGE_KEY, value);
-      setImageState(value);
+      if (!write(IMAGE_KEY, value)) throw new Error("Image trop lourde pour cet appareil");
+      setImageState({ ...value, url: toObjectUrl(value.url) });
       update("general", { background: "image" });
     },
     [update]

@@ -10,6 +10,8 @@
   --as: #faeee9;
   --bg: #e9ebee;
   --bg-image: none;
+  --on-bg: #17191c;
+  --on-bg-shadow: none;
   --s: #ffffff;
   --s2: #f3f4f6;
   --t: #17191c;
@@ -21,6 +23,12 @@
 body {
   color: var(--t);
   background: var(--bg) var(--bg-image) center / cover fixed;
+}
+
+/* Texte posé directement sur le fond, photo comprise. */
+.on-bg {
+  color: var(--on-bg);
+  text-shadow: var(--on-bg-shadow);
 }
 
 input[type="radio"],
