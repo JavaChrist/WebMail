@@ -42,6 +42,10 @@ WebMail est une application de messagerie web moderne développée avec Next.js,
 - Vues Aujourd'hui, À venir, Toutes et Terminées, rangées par échéance
 - Ajout rapide, recherche dans toutes les listes
 
+### ⌨️ Raccourcis clavier
+
+- Touches d'IONOS, de Gmail ou d'Outlook au choix (Réglages, Général) ; « ? » affiche la liste
+
 ### 🏠 Accueil
 
 - Blocs à ajouter, déplacer ou retirer : messages non lus, une ou plusieurs boîtes de réception (avec un nom au choix), rendez-vous du jour, 7 prochains jours, tâches à faire, anniversaires

@@ -9,6 +9,7 @@ import TaskModal from "@/components/tasks/TaskModal";
 import TaskRow from "@/components/tasks/TaskRow";
 import TaskSidebar, { taskViewLabel } from "@/components/tasks/TaskSidebar";
 import Toast from "@/components/Toast";
+import { useShortcuts } from "@/hooks/useShortcuts";
 import { askConfirm, askText } from "@/lib/dialogs";
 import {
   dayKey,
@@ -192,6 +193,8 @@ function TasksPage() {
     setEditing(draft());
   };
 
+  useShortcuts({ taskNew: loading ? undefined : create });
+
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -248,6 +251,7 @@ function TasksPage() {
             <Search size={18} className="flex-none" />
             <input
               type="text"
+              data-search
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

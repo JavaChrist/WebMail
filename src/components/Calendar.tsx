@@ -8,7 +8,17 @@ import {
   EventProps,
 } from "react-big-calendar";
 import "react-big-calendar/lib/css/react-big-calendar.css";
-import { format, parse, startOfWeek, getDay } from "date-fns";
+import {
+  addDays,
+  addHours,
+  addMonths,
+  addWeeks,
+  format,
+  getDay,
+  parse,
+  startOfHour,
+  startOfWeek,
+} from "date-fns";
 import { fr } from "date-fns/locale";
 import { Users, CheckSquare, Bell, User, FileText } from "lucide-react";
 import {
@@ -24,6 +34,7 @@ import "../styles/calendar.css";
 import EventModal from "./EventModal";
 import { listEvents, PRIORITY_COLORS, type CalendarEvent } from "@/lib/events";
 import { useSettings } from "@/context/SettingsContext";
+import { useShortcuts } from "@/hooks/useShortcuts";
 import { showNotice } from "@/lib/dialogs";
 
 // Icônes et labels des catégories
@@ -34,6 +45,9 @@ const categories = {
   personal: { icon: User, label: "Personnel" },
   other: { icon: FileText, label: "Autre" },
 } as const;
+
+/** Durée de la vue liste de react-big-calendar. */
+const DEFAULT_AGENDA_DAYS = 30;
 
 // Localisation française
 const locales = { fr };
@@ -298,6 +312,36 @@ export default function MyCalendar() {
       setDate(new Date());
     }
   };
+
+  // La liste couvre un mois glissant ; les autres vues, leur propre période.
+  const shiftPeriod = (step: 1 | -1) =>
+    setDate((d) =>
+      view === Views.DAY
+        ? addDays(d, step)
+        : view === Views.WEEK
+          ? addWeeks(d, step)
+          : view === Views.MONTH
+            ? addMonths(d, step)
+            : addDays(d, step * DEFAULT_AGENDA_DAYS)
+    );
+  useShortcuts(
+    isAuthenticated
+      ? {
+          // À la prochaine heure pleine, pour une heure.
+          calendarNew: () => {
+            const start = addHours(startOfHour(new Date()), 1);
+            handleSelect({ start, end: addHours(start, 1) });
+          },
+          calendarDay: () => handleViewChange(Views.DAY),
+          calendarWeek: () => handleViewChange(Views.WEEK),
+          calendarMonth: () => handleViewChange(Views.MONTH),
+          calendarList: () => handleViewChange(Views.AGENDA),
+          calendarNext: () => shiftPeriod(1),
+          calendarPrevious: () => shiftPeriod(-1),
+          calendarToday: () => setDate(new Date()),
+        }
+      : {}
+  );
 
   // Affichage de chargement pendant l'authentification
   if (authLoading) {

@@ -23,6 +23,7 @@ import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { useOutbox } from "@/hooks/mail/useOutbox";
 import { useDictation } from "@/hooks/mail/useDictation";
 import { useRichText } from "@/hooks/mail/useRichText";
+import { pressToken } from "@/lib/shortcuts";
 import { saveSnippet, useSnippets } from "@/hooks/mail/useSnippets";
 import type { ComposeDraft } from "@/types/mail";
 import { rewriteHtml, type AiAction, type Rewrite } from "@/lib/mail/aiClient";
@@ -93,7 +94,7 @@ export default function MailComposeModal() {
     discardDraft,
   } = useMail();
 
-  const { mail, ai, contacts } = useSettings().settings;
+  const { general, mail, ai, contacts } = useSettings().settings;
 
   useUnsavedWork(!!composeDraft);
 
@@ -577,7 +578,23 @@ export default function MailComposeModal() {
     <Dialog open onClose={handleClose} className="relative z-[100]">
       {/* Pleine page : sur ordinateur, la barre des applications reste visible. */}
       <div className="fixed inset-0 flex md:left-[76px]">
-        <Dialog.Panel className="flex h-[100dvh] w-full flex-col bg-surface pt-safe text-ink">
+        <Dialog.Panel
+          onKeyDown={(e) => {
+            const token = pressToken(e.nativeEvent);
+            if (token === "ctrl+enter" && general.shortcuts !== "none") {
+              e.preventDefault();
+              if (!sending && !e.repeat) handleSend();
+            } else if (
+              token === "ctrl+k" &&
+              mail.format !== "text" &&
+              editorRef.current?.contains(e.target as Node)
+            ) {
+              e.preventDefault();
+              rich.insertLink();
+            }
+          }}
+          className="flex h-[100dvh] w-full flex-col bg-surface pt-safe text-ink"
+        >
           <header className="flex min-h-[60px] flex-none items-center gap-2 border-b px-2 sm:px-4">
             <button
               type="button"

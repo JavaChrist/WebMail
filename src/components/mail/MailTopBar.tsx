@@ -50,6 +50,7 @@ export default function MailTopBar({
         <Search size={18} className="flex-none" />
         <input
           type="text"
+          data-search
           value={searchTerm}
           onChange={(e) => {
             // Un message ouvert cacherait les résultats en disposition « Liste ».

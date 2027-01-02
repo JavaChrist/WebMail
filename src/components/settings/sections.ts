@@ -20,7 +20,7 @@ export interface SectionProps {
 
 /** `words` : autres mots trouvés par la recherche d'un réglage. */
 export const SECTIONS = [
-  { id: "general", label: "Général", icon: Settings2, color: "#4B5563", group: 1, words: "thème couleur fond image densité taille texte démarrage sombre" },
+  { id: "general", label: "Général", icon: Settings2, color: "#4B5563", group: 1, words: "thème couleur fond image densité taille texte démarrage sombre raccourcis clavier touches" },
   { id: "securite", label: "Sécurité", icon: ShieldCheck, color: "#15803D", group: 1, words: "images externes pistage mot de passe session déconnexion" },
   { id: "comptes", label: "Comptes", icon: AtSign, color: "#C2410C", group: 1, words: "adresse email boîte ajouter serveur imap smtp" },
   { id: "notifications", label: "Notifications", icon: Bell, color: "#BE185D", group: 1, words: "alerte nouvel email bureau téléphone relève automatique prévenir" },

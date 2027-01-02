@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
+import { forwardKeyDown } from "@/hooks/useShortcuts";
 import type { MailMessage } from "@/types/mail";
 import { buildMailDocument, hasRemoteImages } from "@/lib/mail/mailHtml";
 import { htmlToPlainText, plainTextToHtml } from "@/lib/mail/text";
@@ -101,6 +102,7 @@ export default function MailBody({
         srcDoc={document}
         onLoad={(e) => {
           fitHeight(e.currentTarget);
+          e.currentTarget.contentDocument?.addEventListener("keydown", forwardKeyDown);
           onFrameLoad?.();
         }}
         style={{ height }}

@@ -32,6 +32,7 @@ import { useMail } from "@/context/MailContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useMessageTranslation } from "@/hooks/mail/useMessageTranslation";
 import { useReadAloud } from "@/hooks/mail/useReadAloud";
+import { useShortcuts } from "@/hooks/useShortcuts";
 import type { MailAttachment } from "@/types/mail";
 import PortalMenu, { MenuItem, MenuLabel, MenuSeparator } from "./PortalMenu";
 import MailSourceModal from "./MailSourceModal";
@@ -101,6 +102,26 @@ export default function MailMessageView() {
   const [blockOpen, setBlockOpen] = useState(false);
   const moreAnchorRef = useRef<HTMLButtonElement | null>(null);
 
+  const inSpam =
+    !!selectedMessage && folderMap[selectedMessage.primaryFolderId]?.folderType === "spam";
+  const on = selectedMessage;
+  useShortcuts(
+    on
+      ? {
+          mailReply: () => openReply(on, "reply"),
+          mailReplyAll: () => openReply(on, "replyAll"),
+          mailForward: () => openReply(on, "forward"),
+          mailArchive: () => archiveMessage(on),
+          mailDelete: () => trashMessage(on),
+          mailRead: () => markRead(on, true),
+          mailUnread: () => markRead(on, false),
+          mailStar: () => setStarred(on, !on.starred),
+          mailSpam: inSpam ? undefined : () => spamMessage(on),
+          mailNotSpam: inSpam ? () => notSpam(on) : undefined,
+        }
+      : {}
+  );
+
   if (!selectedMessage) {
     return (
       <div
@@ -113,8 +134,6 @@ export default function MailMessageView() {
   }
 
   const message = selectedMessage;
-  const inSpam =
-    !!selectedMessage && folderMap[selectedMessage.primaryFolderId]?.folderType === "spam";
 
   // Les images intégrées au corps ne sont pas des pièces jointes ; on garde leur
   // rang d'origine, qui identifie le fichier côté serveur.
