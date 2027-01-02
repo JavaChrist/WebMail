@@ -72,6 +72,7 @@ const RULES = {
   general: {
     accent: oneOf(Object.keys(ACCENTS) as Accent[]),
     background: oneOf(BACKGROUNDS),
+    imageFit: oneOf(["contain", "cover"] as const),
     density: oneOf(["comfortable", "compact"] as const),
     textSize: oneOf(["normal", "large", "xlarge"] as const),
     startPage: oneOf(["/email", "/app", "/calendar", "/tasks", "/contacts"] as const),
@@ -142,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   general: {
     accent: "orange",
     background: "gris",
+    imageFit: "contain",
     density: "comfortable",
     textSize: "normal",
     startPage: "/email",
